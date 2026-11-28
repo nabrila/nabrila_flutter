@@ -635,6 +635,47 @@ void main() {
       expect(fetches, 1);
     });
 
+    test(
+      'a blocked model is asked again when due and can be unblocked',
+      () async {
+        final storage = _tempDir();
+        var now = DateTime.utc(2026, 11, 28);
+        var blocked = true;
+        var fetches = 0;
+        RemoteConfig config() => RemoteConfig(
+          client: MockClient((_) async {
+            fetches++;
+            return http.Response(
+              jsonEncode({
+                'replay': {
+                  'blockedDevices': blocked ? ['samsung sm-a15*'] : <String>[],
+                },
+                'refreshAfterSeconds': 3600,
+              }),
+              200,
+            );
+          }),
+          endpoint: 'https://x.test',
+          appKey: 'nbr_x',
+          storageDir: storage,
+          deviceModel: () async => 'Samsung SM-A155F',
+          clock: () => now,
+        );
+        var off = 0;
+        var on = 0;
+        await config().apply(() => off++, enableReplay: () => on++);
+        expect((off, on, fetches), (1, 0, 1));
+        // Not due yet: the kept block applies without asking.
+        await config().apply(() => off++, enableReplay: () => on++);
+        expect((off, on, fetches), (2, 0, 1));
+        // Due, and the model is no longer blocked: replay comes back.
+        blocked = false;
+        now = now.add(const Duration(hours: 2));
+        await config().apply(() => off++, enableReplay: () => on++);
+        expect((off, on, fetches), (3, 1, 2));
+      },
+    );
+
     test('a model not on the list keeps replay on', () async {
       var off = 0;
       await RemoteConfig(

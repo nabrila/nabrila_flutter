@@ -33,16 +33,19 @@ class RemoteConfig {
   /// Calls [disableReplay] when this phone's model is blocked: first from
   /// the answer kept on disk, then from a fresh one when it is a day old.
   /// Never throws.
-  Future<void> apply(VoidCallback disableReplay) async {
+  Future<void> apply(
+    VoidCallback disableReplay, {
+    VoidCallback? enableReplay,
+  }) async {
     try {
       final model = (await _deviceModel())?.toLowerCase().trim();
       final file = await _file();
       if (model == null || model.isEmpty || file == null) return;
       final kept = await _read(file);
-      if (_blocked(kept, model)) {
-        disableReplay();
-        return;
-      }
+      // The saved block applies at once, but the daily refresh still runs so
+      // a model that is no longer blocked can get its replay back.
+      final wasBlocked = _blocked(kept, model);
+      if (wasBlocked) disableReplay();
       final fetchedAt = DateTime.tryParse('${kept?['fetchedAt']}');
       final refresh = Duration(
         seconds: (kept?['refreshAfterSeconds'] as num?)?.toInt() ?? 0,
@@ -57,7 +60,12 @@ class RemoteConfig {
       final fresh = await _fetch();
       if (fresh == null) return;
       await _write(file, fresh..['fetchedAt'] = now.toIso8601String());
-      if (_blocked(fresh, model)) disableReplay();
+      final nowBlocked = _blocked(fresh, model);
+      if (nowBlocked) {
+        if (!wasBlocked) disableReplay();
+      } else if (wasBlocked) {
+        enableReplay?.call();
+      }
     } on Object catch (e) {
       debugPrint('nabrila: could not read the remote config: $e');
     }

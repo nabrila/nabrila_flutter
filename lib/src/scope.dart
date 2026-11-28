@@ -54,11 +54,21 @@ class _NabrilaScopeState extends State<NabrilaScope> {
     // Reports saved earlier (no network, app closed mid-send) go out now.
     runtime?.delivery.start();
     if (runtime != null) {
+      // The recorder is kept while blocked: a fresh config that no longer
+      // blocks this model puts it back.
+      final recorder = runtime.replay;
       unawaited(
-        runtime.config.apply(() {
-          runtime.replay?.detach();
-          runtime.replay = null;
-        }),
+        runtime.config.apply(
+          () {
+            runtime.replay?.detach();
+            runtime.replay = null;
+          },
+          enableReplay: () {
+            if (recorder == null || runtime.replay != null || !mounted) return;
+            runtime.replay = recorder
+              ..attach(() => _boundaryKey.currentContext);
+          },
+        ),
       );
       unawaited(runtime.loop.poll());
       _lifecycle = AppLifecycleListener(

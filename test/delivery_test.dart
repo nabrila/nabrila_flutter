@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -22,6 +23,9 @@ class _Server {
 
   /// Key uploads are refused for good (403), as with a wrong token.
   bool refuseKeys = false;
+
+  /// Holds every report upload until it completes.
+  Completer<void>? gate;
 
   /// Whether answers carry `keyToken` (SOL #6).
   bool sendsKeyToken = true;
@@ -49,6 +53,7 @@ class _Server {
       _keys.add(id);
       return http.Response('', 204);
     }
+    await gate?.future;
     if (status != 201) {
       return http.Response(
         '{"error":"${status == 401 ? 'invalid_key' : 'unavailable'}"}',
@@ -530,6 +535,32 @@ void main() {
     await d.drain();
     d.dispose();
     expect(server.puts, 1);
+    expect(files(), isEmpty);
+  });
+
+  test('a discard wins over an upload that finishes after it', () async {
+    final server = _Server()..gate = Completer<void>();
+    final sent = <String>[];
+    final d = ReportDelivery(
+      client: server.client,
+      endpoint: 'https://nabrila.com',
+      appKey: 'nbr_test',
+      storageDir: () async => dir,
+      clock: () => now,
+      sleep: (d) async => slept.add(d),
+      onSent: (result, key, endpoint, appKey, secret) => sent.add(result.id),
+    );
+    final pending = (await d.keep(_sealed(1)))!;
+    d.release(pending);
+    final running = d.drain();
+    while (server.posts == 0) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    await d.discardAll();
+    server.gate!.complete();
+    await running;
+    d.dispose();
+    expect(sent, isEmpty);
     expect(files(), isEmpty);
   });
 

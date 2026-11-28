@@ -80,6 +80,22 @@ void main() {
     expect(result.keyStoredOnServer, isTrue);
   });
 
+  test('a key upload answered 403, 404 or 400 is a final refusal', () async {
+    Future<KeyUpload> put(int status) => storeKey(
+      client: MockClient((_) async => http.Response('', status)),
+      endpoint: 'https://nabrila.com',
+      appKey: 'nbr_test',
+      id: 'rep1',
+      key: key,
+      keyToken: 't',
+    );
+    expect(await put(204), KeyUpload.stored);
+    for (final status in [403, 404, 400]) {
+      expect(await put(status), KeyUpload.refused, reason: '$status');
+    }
+    expect(await put(503), KeyUpload.failed);
+  });
+
   test('a repeat (200) brings the keyToken too, and it is used', () async {
     final requests = <http.Request>[];
     final result = await upload(

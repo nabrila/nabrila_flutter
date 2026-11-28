@@ -166,12 +166,26 @@ String? sanitizeBody(String? body) {
   try {
     result = jsonEncode(_redactJson(jsonDecode(text)));
   } on Object {
-    result = _looksLikeForm(text)
-        ? text.split('&').map(_redactPair).join('&')
+    final first = text.trimLeft();
+    final jsonLike = first.startsWith('{') || first.startsWith('[');
+    // JSON cut at the preview limit does not parse: its pairs are still
+    // cleaned, and every fallback goes through [redactText] last.
+    result = jsonLike
+        ? redactText(_redactJsonPairs(text))
+        : _looksLikeForm(text)
+        ? redactText(text.split('&').map(_redactPair).join('&'))
         : redactText(text);
   }
   return clip(result, _maxBodyPreview);
 }
+
+/// `"name": value` pairs of broken JSON with a sensitive name: the value is
+/// a string (cut or not), or a bare number, boolean, null, object or array
+/// start up to the next separator.
+String _redactJsonPairs(String text) => text.replaceAllMapped(
+  RegExp(r'"((?:[^"\\]|\\.)*)"(\s*:\s*)("(?:[^"\\]|\\.)*"?|[^\s,}\]]+)'),
+  (m) => isSensitiveName(m[1]!) ? '"${m[1]}"${m[2]}"$redacted"' : m[0]!,
+);
 
 bool _looksLikeForm(String text) =>
     text.contains('=') && !text.contains(RegExp(r'\s'));
@@ -205,7 +219,7 @@ final RegExp _email = RegExp(
 
 /// `name: value`, `name=value` and `"name": "value"`, quoted or not.
 final RegExp _pair = RegExp(
-  r'''(["']?)([A-Za-z0-9_.\-]{2,64})\1(\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s&,;"'}\]]+)''',
+  r'''(["']?)([A-Za-z0-9_.\-]{2,64})\1(\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'[^']*'|\[REDACTED\]|[^\s&,;"'}\]]+)''',
 );
 
 /// Redacts what looks like a secret in free text (a log line, a body that

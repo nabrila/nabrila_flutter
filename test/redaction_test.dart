@@ -79,4 +79,23 @@ void main() {
     expect(sanitizeBody(''), isNull);
     expect(sanitizeBody(null), isNull);
   });
+
+  test('sanitizeBody redacts clipped minified JSON, never read as a form', () {
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk';
+    final out = sanitizeBody(
+      '{"access_token":"abc123secret","user":{"password":"hunter2",'
+      '"note":"mail ana@example.com","jwt":"$jwt","h":"Bearer abcdefgh12345"},'
+      '"items":[{"name":"x","pass',
+    )!;
+    for (final secret in [
+      'abc123secret',
+      'hunter2',
+      'ana@example.com',
+      jwt,
+      'abcdefgh12345',
+    ]) {
+      expect(out, isNot(contains(secret)));
+    }
+    expect(out, contains('"name":"x"'));
+  });
 }

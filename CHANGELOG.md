@@ -1,3 +1,10 @@
+## 0.3.2
+
+- A key upload the server answers with 404 or 400 is now a final refusal like 403, so the phone no longer retries it for 7 days.
+- The remote replay switch is still asked once a day for a blocked phone model, so replay comes back when the model is unblocked.
+- Request and response bodies cut at the preview limit (minified JSON) are redacted: tokens, passwords, emails, JWTs and `Bearer` values no longer slip through.
+- `Nabrila.discardSavedReports()` is no longer undone by a report that was uploading at that moment.
+
 ## 0.3.1
 
 - A report sent when the workspace used up its monthly quota, or when the app

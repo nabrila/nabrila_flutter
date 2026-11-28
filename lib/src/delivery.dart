@@ -81,6 +81,10 @@ class ReportDelivery {
   Future<void>? _running;
   bool _drainAgain = false;
 
+  /// Bumped by [discardAll]. An upload that started in an earlier epoch
+  /// does not write its result back: a discard always wins.
+  int _epoch = 0;
+
   /// Some saved report waits for the plan; until one does, a send never
   /// lists the outbox to wake them.
   bool _planHolds = false;
@@ -114,6 +118,7 @@ class ReportDelivery {
   Future<void> discardAll() async {
     _timer?.cancel();
     _timer = null;
+    _epoch++;
     delivered.value = const [];
     _unseen.clear();
     final outbox = await _outboxOnce();
@@ -155,12 +160,17 @@ class ReportDelivery {
     SealedReport sealed,
     PendingReport? pending,
   ) async {
+    final epoch = _epoch;
     try {
       final result = await _sendWithQuickRetries(
         sealed,
         pending?.appKey ?? appKey,
         pending?.endpoint ?? endpoint,
       );
+      if (epoch != _epoch) {
+        await _quietly(() async => pending?.remove());
+        return DeliveryOutcome.sent(result);
+      }
       onSent?.call(
         result,
         sealed.key,
@@ -181,6 +191,10 @@ class ReportDelivery {
       if (pending != null) await _quietly(() => _wakeHeld(pending));
       return DeliveryOutcome.sent(result);
     } on UploadException catch (e) {
+      if (epoch != _epoch) {
+        await _quietly(() async => pending?.remove());
+        return DeliveryOutcome.failed(e.failure, saved: false);
+      }
       if (e.retryable && pending != null) {
         await _quietly(
           () => pending.failed(
@@ -299,6 +313,7 @@ class ReportDelivery {
     // A locked file (iOS before the first unlock) throws here and is tried
     // again later; it is not deleted.
     final sealed = await pending.load();
+    final epoch = _epoch;
     try {
       final result = await uploadReport(
         client: client,
@@ -307,6 +322,7 @@ class ReportDelivery {
         sealed: sealed,
         keepKeyOnDevice: keepKeyOnDevice,
       );
+      if (epoch != _epoch) return true;
       onSent?.call(
         result,
         sealed.key,
@@ -324,6 +340,7 @@ class ReportDelivery {
       _announce(pending);
       if (await _wakeHeld(pending)) _drainAgain = true;
     } on UploadException catch (e) {
+      if (epoch != _epoch) return true;
       if (!e.retryable) {
         await pending.remove();
         return true;

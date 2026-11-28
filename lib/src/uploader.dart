@@ -199,7 +199,8 @@ enum KeyUpload {
   /// `204`: the server keeps the key.
   stored,
 
-  /// `403`: the server will never take it (wrong or used token). Final.
+  /// `403`, `404` or `400`: the server will never take it (wrong token, the
+  /// report is gone or can no longer take a key, a malformed key). Final.
   refused,
 
   /// A network failure, a `503` or anything else: tried again later.
@@ -229,7 +230,7 @@ Future<KeyUpload> storeKey({
     );
     return switch (response.statusCode) {
       204 => KeyUpload.stored,
-      403 => KeyUpload.refused,
+      403 || 404 || 400 => KeyUpload.refused,
       _ => KeyUpload.failed,
     };
   } on UploadException {
