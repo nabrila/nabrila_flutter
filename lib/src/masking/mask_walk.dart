@@ -1,0 +1,191 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+
+import '../design_widgets.dart';
+import '../mask.dart';
+import 'clip_radius.dart';
+import 'mask_shape.dart';
+import 'surface.dart';
+import 'text_shapes.dart';
+
+/// Widgets whose subtree paints nothing, so nothing in it needs hiding.
+bool paintsNothing(Widget widget) =>
+    (widget is Visibility && !widget.visible) ||
+    (widget is Opacity && widget.opacity == 0) ||
+    (widget is Offstage && widget.offstage);
+
+/// Shape that covers all of [box], or null when it cannot be placed.
+MaskShape? coverOf(RenderBox box, RenderBox boundary, Color? surface) {
+  final rect = placeIn(box, boundary);
+  if (rect == null) return null;
+  final clipped = rect.intersect(Offset.zero & boundary.size);
+  if (clipped.width <= 0 || clipped.height <= 0) return null;
+  return MaskShape(clipped, placeholderOn(surface), clipRadiusOf(box));
+}
+
+/// What hides the text field [element] (an `EditableText`): dots over each
+/// line of its value, or the whole field when it cannot be measured.
+List<MaskShape> fieldShapes(Element element, RenderBox boundary) {
+  final surface = surfaceBehind(element);
+  RenderEditable? editable;
+  if (element is StatefulElement && element.state is EditableTextState) {
+    editable = (element.state as EditableTextState).renderEditable;
+  }
+  final shapes = editable == null
+      ? null
+      : editableShapes(editable, boundary, surface);
+  if (shapes != null) return shapes;
+  final box = element.renderObject;
+  final cover = box is RenderBox ? coverOf(box, boundary, surface) : null;
+  return cover == null ? const [] : [cover];
+}
+
+/// What hides the text or image of [element] (a `RichText` or `RawImage`)
+/// for the replay's `maskAllText` and `maskAllImages`.
+List<MaskShape> leafShapes(Element element, RenderBox boundary) {
+  final surface = surfaceBehind(element);
+  final box = element.renderObject;
+  if (box is! RenderBox) return const [];
+  final shapes = _classify(box, boundary, surface);
+  if (shapes != null) return shapes;
+  final cover = coverOf(box, boundary, surface);
+  return cover == null ? const [] : [cover];
+}
+
+/// What hides the inside of the [NabrilaMask] at [element].
+///
+/// Skeleton mode: dots over every line of text, a placeholder over every
+/// image, the whole box of anything not known to be safe. The background,
+/// borders and shapes of the layout stay. Solid mode, and any failure while
+/// measuring, cover the whole mask.
+List<MaskShape> maskShapes(Element element, RenderBox boundary) {
+  final mask = element.widget as NabrilaMask;
+  final box = element.renderObject;
+  if (box is! RenderBox) return const [];
+  final surface = surfaceBehind(element);
+  List<MaskShape>? shapes;
+  if (mask.mode == NabrilaMaskMode.skeleton) {
+    try {
+      shapes = <MaskShape>[];
+      if (!_walk(element, boundary, surface, shapes, isRoot: true)) {
+        shapes = null;
+      }
+    } on Object {
+      shapes = null;
+    }
+  }
+  if (shapes != null) return shapes;
+  final cover = coverOf(box, boundary, surface);
+  return cover == null ? const [] : [cover];
+}
+
+/// Collects shapes under [element]. False when something could not be
+/// measured and the whole mask must be covered instead.
+bool _walk(
+  Element element,
+  RenderBox boundary,
+  Color? surface,
+  List<MaskShape> out, {
+  bool isRoot = false,
+}) {
+  final widget = element.widget;
+  if (!isRoot && paintsNothing(widget)) return true;
+  final here = surfaceAfter(widget, surface);
+  final ink = inkDecoration(widget);
+  if (ink is BoxDecoration && ink.image != null) {
+    final box = element.renderObject;
+    if (box is! RenderBox) return false;
+    final cover = coverOf(box, boundary, here);
+    if (cover == null) return false;
+    out.add(cover);
+  }
+  var ok = true;
+  if (element is RenderObjectElement && !isRoot) {
+    final object = element.renderObject;
+    if (object is RenderEditable ||
+        object is RenderParagraph ||
+        object is RenderImage) {
+      final shapes = _classify(object as RenderBox, boundary, here);
+      if (shapes == null) return false;
+      out.addAll(shapes);
+      return true;
+    }
+    final decoration = object is RenderDecoratedBox ? object.decoration : null;
+    if (object is RenderCustomPaint && !_paintsOnlyShapes(object)) {
+      final cover = coverOf(object, boundary, here);
+      if (cover == null) return false;
+      out.add(cover);
+      return true;
+    }
+    if (decoration is BoxDecoration && decoration.image != null) {
+      final cover = coverOf(object as RenderBox, boundary, here);
+      if (cover == null) return false;
+      out.add(cover);
+    } else if (!_hasChildren(object) && !_isSafeLeaf(object)) {
+      if (object is! RenderBox) return false;
+      final cover = coverOf(object, boundary, here);
+      if (cover == null) return false;
+      out.add(cover);
+    }
+  }
+  element.debugVisitOnstageChildren((child) {
+    if (ok && !_walk(child, boundary, here, out)) ok = false;
+  });
+  return ok;
+}
+
+/// Dots or a placeholder for text and images; null for any other box, or
+/// when the box could not be measured (the caller covers it).
+List<MaskShape>? _classify(RenderBox box, RenderBox boundary, Color? surface) {
+  if (box is RenderEditable) return editableShapes(box, boundary, surface);
+  if (box is RenderParagraph) return paragraphShapes(box, boundary, surface);
+  if (box is RenderImage) {
+    final cover = coverOf(box, boundary, surface);
+    return cover == null ? null : [cover];
+  }
+  return null;
+}
+
+/// Painters of Flutter's own Material widgets that only draw the outline of a
+/// shape (a card's border, a text field's frame). Matched by name, so under
+/// `--obfuscate` they are not recognized and the `CustomPaint` is covered.
+const _shapePainters = {'_ShapeBorderPainter', '_BorderPainter'};
+
+bool _paintsOnlyShapes(RenderCustomPaint object) =>
+    (object.painter == null ||
+        _shapePainters.contains(object.painter.runtimeType.toString())) &&
+    (object.foregroundPainter == null ||
+        _shapePainters.contains(
+          object.foregroundPainter.runtimeType.toString(),
+        ));
+
+bool _hasChildren(RenderObject? object) {
+  var any = false;
+  object?.visitChildren((_) => any = true);
+  return any;
+}
+
+/// Leaf render objects that paint nothing private by themselves.
+bool _isSafeLeaf(RenderObject? object) =>
+    object is RenderCustomPaint ||
+    object is RenderConstrainedBox ||
+    object is RenderLimitedBox ||
+    object is RenderShiftedBox ||
+    object is RenderFlex ||
+    object is RenderStack ||
+    object is RenderWrap ||
+    object is RenderDecoratedBox ||
+    object is RenderPhysicalModel ||
+    object is RenderPhysicalShape ||
+    object is RenderProxyBoxWithHitTestBehavior ||
+    object is RenderOffstage ||
+    object is RenderOpacity ||
+    object is RenderAnimatedOpacity ||
+    object is RenderTransform ||
+    object is RenderIgnorePointer ||
+    object is RenderAbsorbPointer ||
+    object is RenderSemanticsAnnotations ||
+    object is RenderClipRect ||
+    object is RenderClipRRect ||
+    object is RenderClipPath ||
+    object is RenderClipOval;

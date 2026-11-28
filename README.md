@@ -127,9 +127,13 @@ On the Free plan the key travels only in the link's `#k=` fragment, which
 browsers never send to a server, so Nabrila cannot read your reports. Anyone
 with the whole link can, so share it where you trust the audience.
 
-Text fields are never read. Wrap anything private in `NabrilaMask` and it
-leaves the screenshot and the replay as a solid block, and taps inside it
-keep neither a label nor a position:
+Text fields are never read: their value leaves the screenshot and the replay
+as a row of dots per line, on the field's own background and in the text's
+color (the label, border and hint stay; a password gets dots of fixed width). Wrap anything else private in `NabrilaMask` and its text
+and images are covered the same way while the card around them stays visible;
+anything it cannot be sure about (`CustomPaint`, `Texture`, native views) is
+covered whole, and `NabrilaMask.solid` covers everything with one block. Taps
+inside it keep neither a label nor a position:
 
 ```dart
 NabrilaMask(child: CardNumberView())

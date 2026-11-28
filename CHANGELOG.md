@@ -1,3 +1,25 @@
+## 0.3.0
+
+- Text fields leave the screenshot covered as they already left the replay, so
+  the picture the tester sends matches the video and never carries what was
+  typed.
+- Covering is now precise: only the private text and images are replaced. Each
+  line of text is wiped with the surface behind it and drawn as a row of dots
+  in the text's own color (a little softer), so the app keeps its look; over a
+  surface the SDK cannot read it stays one opaque bar. Images get plain
+  placeholders. The field's label and border and a masked card's shape stay
+  visible. Empty fields draw nothing and password fields get dots of fixed
+  width. `CustomPaint`, `Texture`, platform views and unknown render
+  objects inside a `NabrilaMask` are covered whole, and so is the whole mask if
+  anything cannot be measured. The screenshot and the replay paint the same
+  shapes; `maskAllText` and `maskAllImages` use them too.
+- A tap on a text field is named by the words its developer wrote for it: the
+  `InputDecoration` label, else its hint, or a Cupertino field's placeholder
+  ("Email" instead of "TextField"). What a person typed is still never read,
+  and a field inside a `NabrilaMask` still says nothing.
+- `NabrilaMask.solid(child: ...)` covers the whole zone with one neutral block,
+  for hand-drawn content. `NabrilaMask` no longer paints a black block itself.
+
 ## 0.2.0
 
 - Needs Flutter 3.47 or newer (Dart 3.13).

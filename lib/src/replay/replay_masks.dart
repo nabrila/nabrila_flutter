@@ -1,13 +1,17 @@
 import 'package:flutter/widgets.dart';
 
+import '../masking/mask_shape.dart';
+import '../masking/mask_walk.dart';
+import '../masking/text_shapes.dart';
 import '../mask.dart';
 
 /// What a replay frame must cover, found right before the frame is taken.
 class MaskScan {
-  const MaskScan(this.rects, {required this.frozen, this.native = const []});
+  const MaskScan(this.shapes, {required this.frozen, this.native = const []});
 
-  /// Boxes to paint over, in the boundary's logical pixels.
-  final List<Rect> rects;
+  /// Opaque shapes to paint over private text and images, in the boundary's
+  /// logical pixels. The screenshot and the replay paint the same ones.
+  final List<MaskShape> shapes;
 
   /// Native views (maps, web views, players), which Flutter cannot copy:
   /// they come out blank or stale, so the frame marks them as such.
@@ -19,8 +23,9 @@ class MaskScan {
   final bool frozen;
 }
 
-/// Finds every [NabrilaMask] and text field that is on screen under [root],
-/// plus every text with [maskText] and every image with [maskImages].
+/// Finds what to hide under [root]: the text and images inside every
+/// [NabrilaMask] on screen, the value of every text field, and every text with
+/// [maskText] and every image with [maskImages]. See [maskShapes].
 ///
 /// The walk is breadth-first over onstage elements only, so routes kept
 /// alive behind the current one, `Offstage`, `Visibility(visible: false)`
@@ -35,7 +40,7 @@ MaskScan scanMasks(
   bool maskImages = false,
 }) {
   final bounds = Offset.zero & rootBox.size;
-  final rects = <Rect>[];
+  final shapes = <MaskShape>[];
   final native = <Rect>[];
   var frozen = false;
   var queue = <Element>[];
@@ -45,24 +50,26 @@ MaskScan scanMasks(
     queue = <Element>[];
     for (final element in current) {
       final widget = element.widget;
-      if (widget is Visibility && !widget.visible) continue;
-      if (widget is Opacity && widget.opacity == 0) continue;
-      if (widget is Offstage && widget.offstage) continue;
+      if (paintsNothing(widget)) continue;
       if (widget is SnapshotWidget && widget.controller.allowSnapshotting) {
         frozen = true;
       }
-      if (widget is NabrilaMask ||
-          widget is EditableText ||
-          (maskText && widget is RichText) ||
+      if (widget is NabrilaMask) {
+        shapes.addAll(maskShapes(element, rootBox));
+        continue;
+      }
+      if (widget is EditableText) {
+        shapes.addAll(fieldShapes(element, rootBox));
+        continue;
+      }
+      if ((maskText && widget is RichText) ||
           (maskImages && widget is RawImage)) {
-        final rect = _boxOf(element, rootBox);
-        if (rect != null && rect.overlaps(bounds)) {
-          rects.add(rect.intersect(bounds));
-        }
+        shapes.addAll(leafShapes(element, rootBox));
         continue;
       }
       if (isNativeView(widget)) {
-        final rect = _boxOf(element, rootBox);
+        final box = element.renderObject;
+        final rect = box is RenderBox ? placeIn(box, rootBox) : null;
         if (rect != null && rect.overlaps(bounds)) {
           native.add(rect.intersect(bounds));
         }
@@ -71,7 +78,7 @@ MaskScan scanMasks(
       element.debugVisitOnstageChildren(queue.add);
     }
   }
-  return MaskScan(rects, frozen: frozen, native: native);
+  return MaskScan(shapes, frozen: frozen, native: native);
 }
 
 /// Widgets that show a native view inside the Flutter screen.
@@ -85,12 +92,3 @@ bool isNativeView(Widget widget) =>
 /// Native views on screen under [root], for the screenshot.
 List<Rect> scanNativeViews(Element root, RenderBox rootBox) =>
     scanMasks(root, rootBox).native;
-
-Rect? _boxOf(Element element, RenderBox rootBox) {
-  final box = element.renderObject;
-  if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-  return MatrixUtils.transformRect(
-    box.getTransformTo(rootBox),
-    Offset.zero & box.size,
-  );
-}

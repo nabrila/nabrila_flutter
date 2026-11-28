@@ -8,13 +8,11 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../masking/mask_shape.dart';
 import '../native_views.dart';
 import 'replay_codec.dart';
 import 'replay_masks.dart';
 import 'replay_options.dart';
-
-/// Color of the boxes that cover masked zones in replay frames.
-const Color replayMaskColor = Color(0xFF1F2937);
 
 /// One picture of the app, already masked and encoded.
 class ReplayFrame {
@@ -246,12 +244,12 @@ class ReplayRecorder with WidgetsBindingObserver {
       return null;
     }
     sync.stop();
-    return _finish(pending, scan.rects, scan.native, ratio, at, sync, total);
+    return _finish(pending, scan.shapes, scan.native, ratio, at, sync, total);
   }
 
   Future<void> _finish(
     Future<ui.Image> pending,
-    List<Rect> rects,
+    List<MaskShape> shapes,
     List<Rect> native,
     double ratio,
     DateTime at,
@@ -263,29 +261,14 @@ class ReplayRecorder with WidgetsBindingObserver {
       final width = raw.width;
       final height = raw.height;
       var image = raw;
-      if (rects.isNotEmpty || native.isNotEmpty) {
-        final recorder = ui.PictureRecorder();
-        final canvas = Canvas(recorder)..drawImage(raw, Offset.zero, Paint());
-        final paint = Paint()..color = replayMaskColor;
-        for (final r in rects) {
-          canvas.drawRect(
-            Rect.fromLTRB(
-              r.left * ratio,
-              r.top * ratio,
-              r.right * ratio,
-              r.bottom * ratio,
-            ),
-            paint,
-          );
-        }
-        paintNativePlaceholders(canvas, native, ratio);
-        final picture = recorder.endRecording();
-        try {
-          image = await picture.toImage(width, height);
-        } finally {
-          picture.dispose();
-          raw.dispose();
-        }
+      if (shapes.isNotEmpty || native.isNotEmpty) {
+        image = await paintOver(
+          raw,
+          shapes,
+          ratio,
+          paintExtra: (canvas) =>
+              paintNativePlaceholders(canvas, native, ratio),
+        );
       }
       final Uint8List? bytes;
       final String format;

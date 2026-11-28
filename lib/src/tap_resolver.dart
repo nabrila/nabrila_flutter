@@ -18,8 +18,10 @@ const int _maxTextDepth = 8;
 typedef TapTarget = ({String? hint, bool masked});
 
 /// Works out what a tap touched, as a short text. Returns null when nothing
-/// useful can be said, and always null inside a [NabrilaMask]. For text fields
-/// it only says "TextField": the typed value is never read.
+/// useful can be said, and always null inside a [NabrilaMask]. A text field is
+/// named by the words its developer wrote for it (its label or placeholder,
+/// see [fieldLabel]), or "TextField" without them: the typed value is never
+/// read.
 ///
 /// Release builds can minify widget type names, so a type fallback may look
 /// like `Xa`; labels from `Semantics`, `Text` and tooltips are always exact.
@@ -43,23 +45,32 @@ TapTarget resolveTap(
   final found = <RenderObject, Element>{};
   var masked = false;
   var textField = false;
+  String? label;
 
-  void visit(Element element, bool inMask, bool inText) {
+  // [field] is null outside a text field, and inside one the words of the
+  // outermost field ('' when it has none).
+  void visit(Element element, bool inMask, String? field) {
     final widget = element.widget;
     final mask = inMask || widget is NabrilaMask;
-    final text = inText || isTextField(widget);
+    final inField =
+        field ?? (isTextField(widget) ? fieldLabel(widget) ?? '' : null);
     final object = element.renderObject;
     if (element is RenderObjectElement && wanted.contains(object)) {
       found.putIfAbsent(object!, () => element);
       if (mask) masked = true;
-      if (text) textField = true;
+      if (inField != null) {
+        textField = true;
+        if (inField.isNotEmpty) label ??= inField;
+      }
     }
-    element.visitChildElements((child) => visit(child, mask, text));
+    element.visitChildElements((child) => visit(child, mask, inField));
   }
 
-  visit(root, false, false);
+  visit(root, false, null);
   if (masked) return (hint: null, masked: true);
-  if (textField) return (hint: 'TextField', masked: false);
+  if (textField) {
+    return (hint: clip(label ?? 'TextField', _maxHintLength), masked: false);
+  }
 
   for (final object in hitPath) {
     final element = found[object];

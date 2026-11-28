@@ -194,7 +194,7 @@ void main() {
     );
     final box = key.currentContext!.findRenderObject()! as RenderBox;
     final scan = scanMasks(key.currentContext! as Element, box);
-    expect(scan.rects, isEmpty);
+    expect(scan.shapes, isEmpty);
     expect(scan.native, hasLength(1));
     expect(scan.native.single.top, 100);
     expect(scan.native.single.height, 200);

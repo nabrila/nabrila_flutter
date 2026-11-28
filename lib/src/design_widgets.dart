@@ -21,6 +21,23 @@ bool isTextField(Widget widget) =>
     widget is cupertino.CupertinoTextField ||
     widget is bundled_cupertino.CupertinoTextField;
 
+/// The words a developer wrote to name the field [widget]: its label, else its
+/// placeholder. Never what a person typed in it. Null for widgets that are
+/// not fields or fields with no such words.
+String? fieldLabel(Widget widget) {
+  final words = switch (widget) {
+    material.TextField(:final decoration) =>
+      decoration?.labelText ?? decoration?.hintText,
+    bundled.TextField(:final decoration) =>
+      decoration?.labelText ?? decoration?.hintText,
+    cupertino.CupertinoTextField(:final placeholder) => placeholder,
+    bundled_cupertino.CupertinoTextField(:final placeholder) => placeholder,
+    _ => null,
+  };
+  final trimmed = words?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
+}
+
 /// Material pieces every button is built from: their names tell nothing.
 bool isMaterialPlumbing(Widget widget) =>
     widget is material.InkResponse ||
@@ -72,5 +89,29 @@ bool isMaterialControl(Widget widget) =>
 String? tooltipMessage(Widget widget) => switch (widget) {
   material.Tooltip(:final message) => message,
   bundled.Tooltip(:final message) => message,
+  _ => null,
+};
+
+/// The opaque or translucent color [widget] paints behind its child, or null
+/// when it paints none that can be read (gradients, themed defaults).
+Color? backgroundOf(Widget widget) => switch (widget) {
+  ColoredBox(:final color) => color,
+  DecoratedBox(decoration: BoxDecoration(:final color)) => color,
+  PhysicalModel(:final color) => color,
+  PhysicalShape(:final color) => color,
+  material.Material(:final color, :final type)
+      when type != material.MaterialType.transparency =>
+    color,
+  bundled.Material(:final color, :final type)
+      when type != bundled.MaterialType.transparency =>
+    color,
+  _ => null,
+};
+
+/// The decoration of a Material `Ink` (it paints on the Material behind, not
+/// in its own subtree), or null for any other widget.
+Decoration? inkDecoration(Widget widget) => switch (widget) {
+  material.Ink(:final decoration) => decoration,
+  bundled.Ink(:final decoration) => decoration,
   _ => null,
 };

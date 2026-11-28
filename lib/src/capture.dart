@@ -7,7 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'annotations.dart';
-import 'mask.dart';
+import 'masking/mask_shape.dart';
 import 'native_views.dart';
 import 'replay/replay_masks.dart';
 
@@ -31,10 +31,11 @@ class ScreenCapture {
   void dispose() => image.dispose();
 }
 
-/// Freezes [boundary] with `RepaintBoundary.toImage`. Every [NabrilaMask] is
-/// painted as a solid block for the frame that gets captured. Null when a
-/// page transition under [root] still shows an old picture after about
-/// half a second: the masks may not be in it. The picture is
+/// Freezes [boundary] with `RepaintBoundary.toImage`. The text and images
+/// of every `NabrilaMask` and the value of every text field under [root] are
+/// covered by opaque shapes drawn over the picture, the same ones the replay
+/// uses. Null when a page transition under [root] still shows an old picture
+/// after about half a second: the masks may not be in it. The picture is
 /// at most [maxImageSide] px on its longest side; if the PNG is over 1.5 MB it
 /// is captured again with a lower `pixelRatio`. Native views under [root]
 /// are marked with [nativeLabel] (see [paintNativePlaceholders]).
@@ -51,12 +52,11 @@ Future<ScreenCapture?> captureBoundary(
     maxImageSide / math.max(logical.width, logical.height),
   );
 
-  RenderNabrilaMask.hidden.value = true;
-  try {
+  {
     SchedulerBinding.instance.scheduleFrame();
     await SchedulerBinding.instance.endOfFrame;
-    // A page transition can show an old picture of the screen in which the
-    // masks never painted their blocks: wait for it to end, or give up.
+    // A page transition can show an old picture of the screen that is not
+    // where the masks were measured: wait for it to end, or give up.
     if (root != null && !await _settled(root, boundary)) return null;
     while (true) {
       var native = const <Rect>[];
@@ -68,9 +68,18 @@ Future<ScreenCapture?> captureBoundary(
       // A transition may have started since the last frame; its old picture
       // would carry no masks (CL-04).
       if (root != null && !await _settled(root, boundary)) return null;
+      // The shapes are measured in the same frame as `toImage`, with no
+      // `await` between, or they would not match the picture.
+      var fields = const <MaskShape>[];
+      try {
+        if (root != null) fields = scanMasks(root, boundary).shapes;
+      } on Object {
+        // A field that cannot be placed would be exported in the clear.
+        return null;
+      }
       var image = await boundary.toImage(pixelRatio: ratio);
-      if (native.isNotEmpty) {
-        image = await _marked(image, native, ratio, nativeLabel);
+      if (native.isNotEmpty || fields.isNotEmpty) {
+        image = await _marked(image, native, ratio, nativeLabel, fields);
       }
       final png = await encodePng(image);
       if (png == null) {
@@ -88,8 +97,6 @@ Future<ScreenCapture?> captureBoundary(
       image.dispose();
       ratio *= 0.75;
     }
-  } finally {
-    RenderNabrilaMask.hidden.value = false;
   }
 }
 
@@ -118,15 +125,11 @@ Future<ui.Image> _marked(
   List<Rect> native,
   double ratio,
   String? label,
-) async {
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder)..drawImage(raw, Offset.zero, Paint());
-  paintNativePlaceholders(canvas, native, ratio, label: label);
-  final picture = recorder.endRecording();
-  try {
-    return await picture.toImage(raw.width, raw.height);
-  } finally {
-    picture.dispose();
-    raw.dispose();
-  }
-}
+  List<MaskShape> fields,
+) => paintOver(
+  raw,
+  fields,
+  ratio,
+  paintExtra: (canvas) =>
+      paintNativePlaceholders(canvas, native, ratio, label: label),
+);

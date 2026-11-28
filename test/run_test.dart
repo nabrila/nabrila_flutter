@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nabrila/nabrila.dart';
 import 'package:nabrila/src/annotations.dart';
 import 'package:nabrila/src/capture.dart';
-import 'package:nabrila/src/mask.dart';
 import 'package:nabrila/src/runtime.dart';
 
 void main() {
@@ -119,7 +118,7 @@ void main() {
     expect(errors.single['message'], contains('late'));
   });
 
-  testWidgets('the capture paints a NabrilaMask as a solid block', (
+  testWidgets('the capture paints a solid NabrilaMask as one block', (
     tester,
   ) async {
     final key = GlobalKey();
@@ -130,7 +129,7 @@ void main() {
           key: key,
           child: const Align(
             alignment: Alignment.topLeft,
-            child: NabrilaMask(
+            child: NabrilaMask.solid(
               child: SizedBox(
                 width: 100,
                 height: 100,
@@ -145,16 +144,19 @@ void main() {
         key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
 
     await tester.runAsync(() async {
-      final capturing = captureBoundary(boundary, 1);
+      final capturing = captureBoundary(
+        boundary,
+        1,
+        root: key.currentContext! as Element,
+      );
       for (var i = 0; i < 5; i++) {
         await tester.pump();
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
       final capture = (await capturing)!;
       final rgba = (await capture.image.toByteData())!.getUint32(0);
-      expect(rgba, 0x000000FF, reason: 'mask exported as opaque black');
+      expect(rgba, 0xE5E7EBFF, reason: 'mask exported as a neutral block');
       capture.dispose();
-      expect(RenderNabrilaMask.hidden.value, isFalse);
     });
     // Outside a capture the child paints normally.
     await tester.pump();

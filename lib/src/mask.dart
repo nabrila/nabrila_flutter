@@ -1,45 +1,44 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+/// How a [NabrilaMask] looks in a screenshot and in the replay.
+enum NabrilaMaskMode {
+  /// Only what is private is replaced: each line of text by a row of dots on
+  /// the surface behind it (an opaque bar when that surface is unknown) and
+  /// each image by a plain placeholder. The card's background, border,
+  /// shadow, dividers and icons stay. Anything inside that is not known to be
+  /// safe (`CustomPaint`, `Texture`, platform views, unknown render objects)
+  /// is covered whole.
+  skeleton,
+
+  /// The whole zone is one opaque block.
+  solid,
+}
+
 /// Marks a zone of the screen that must never leave the phone.
 ///
-/// In a screenshot the zone is exported as a solid block, and taps inside it
-/// never get a `targetHint`. The widget paints normally the rest of the time.
+/// In a screenshot and in the replay the private text and images inside it
+/// are replaced by opaque shapes (see [NabrilaMaskMode.skeleton]); use
+/// [NabrilaMask.solid] for hand-drawn content. Taps inside it never get a
+/// `targetHint`. The widget paints normally the rest of the time.
 ///
-/// It only protects what Flutter paints inside it. It does not detect text
-/// inside images or `CustomPaint`, and it cannot hide native views.
+/// It does not read text out of `CustomPaint` or images (those are covered
+/// whole), and it cannot hide native views, which are marked instead.
 class NabrilaMask extends SingleChildRenderObjectWidget {
-  const NabrilaMask({super.key, super.child});
+  /// Hides the text and images inside [child], keeping the layout visible.
+  const NabrilaMask({super.key, super.child}) : mode = NabrilaMaskMode.skeleton;
+
+  /// Hides the whole zone behind one opaque block.
+  const NabrilaMask.solid({super.key, super.child})
+    : mode = NabrilaMaskMode.solid;
+
+  /// What the capture paints over this zone.
+  final NabrilaMaskMode mode;
 
   @override
   RenderObject createRenderObject(BuildContext context) => RenderNabrilaMask();
 }
 
-/// Paints a solid block while [hidden] is true (only during a capture).
-class RenderNabrilaMask extends RenderProxyBox {
-  /// True while the screenshot is being taken, so every mask paints a block.
-  static final ValueNotifier<bool> hidden = ValueNotifier<bool>(false);
-
-  static const Color blockColor = Color(0xFF000000);
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    hidden.addListener(markNeedsPaint);
-  }
-
-  @override
-  void detach() {
-    hidden.removeListener(markNeedsPaint);
-    super.detach();
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    if (hidden.value) {
-      context.canvas.drawRect(offset & size, Paint()..color = blockColor);
-      return;
-    }
-    super.paint(context, offset);
-  }
-}
+/// The render object of [NabrilaMask]. It paints its child as usual: the
+/// shapes that hide it are drawn over the picture after it is taken.
+class RenderNabrilaMask extends RenderProxyBox {}

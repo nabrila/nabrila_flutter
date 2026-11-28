@@ -15,7 +15,6 @@ import 'package:nabrila/nabrila.dart';
 import 'package:nabrila/src/annotations.dart';
 import 'package:nabrila/src/capture.dart';
 import 'package:nabrila/src/events.dart';
-import 'package:nabrila/src/mask.dart';
 import 'package:nabrila/src/redaction.dart';
 import 'package:nabrila/src/runtime.dart';
 import 'package:nabrila/src/scope.dart';
@@ -228,6 +227,55 @@ void main() {
     expect(firstText(key.currentContext! as Element), 'Pay');
   });
 
+  testWidgets('a field is named by its label, never by what is typed', (
+    tester,
+  ) async {
+    final runtime = NabrilaRuntime(appKey: 'nbr_test');
+    Nabrila.debugSetRuntime(runtime);
+    await tester.pumpWidget(
+      NabrilaScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                TextField(
+                  key: const Key('email'),
+                  controller: TextEditingController(text: 'ana@mail.test'),
+                  decoration: const InputDecoration(labelText: 'Email'),
+                ),
+                TextField(
+                  key: const Key('search'),
+                  controller: TextEditingController(text: 'secret query'),
+                  decoration: const InputDecoration(hintText: 'Search'),
+                ),
+                NabrilaMask(
+                  child: TextField(
+                    key: const Key('pin'),
+                    controller: TextEditingController(text: '1234'),
+                    decoration: const InputDecoration(labelText: 'PIN'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('email')));
+    await tester.tap(find.byKey(const Key('search')));
+    await tester.tap(find.byKey(const Key('pin')));
+    final hints = [
+      for (final event in runtime.buffer.toJson())
+        if (event['kind'] == 'tap') event['targetHint'],
+    ];
+    expect(hints, ['Email', 'Search', null]);
+    final all = runtime.buffer.toJson().toString();
+    expect(all.contains('ana@mail.test'), isFalse);
+    expect(all.contains('secret query'), isFalse);
+    expect(all.contains('PIN'), isFalse);
+    runtime.delivery.dispose();
+  });
+
   testWidgets('an icon button is named, not its plumbing (CL-22)', (
     tester,
   ) async {
@@ -285,7 +333,6 @@ void main() {
       return capturing;
     });
     expect(capture, isNull);
-    expect(RenderNabrilaMask.hidden.value, isFalse);
   });
 
   group('HTTP integrations', () {

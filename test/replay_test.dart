@@ -78,14 +78,13 @@ void main() {
     final scan = scanMasks(element, box);
 
     expect(scan.frozen, isFalse);
-    // The NabrilaMask and the one visible TextField; the hidden ones and the
-    // field of the page behind the current route add nothing.
-    expect(scan.rects, hasLength(2));
+    // The bar over '4242' (inside the NabrilaMask, not the whole box) and
+    // none for the empty fields; the hidden ones and the field of the page
+    // behind the current route add nothing.
+    expect(scan.shapes, hasLength(1));
     final mask = tester.getRect(find.byType(NabrilaMask));
-    expect(scan.rects.first, mask);
-    // The finder skips the offstage page, so the first field is the visible one.
-    final field = tester.getRect(find.byType(EditableText).first);
-    expect(scan.rects.last.overlaps(field), isTrue);
+    expect(mask.contains(scan.shapes.single.rect.center), isTrue);
+    expect(scan.shapes.single.rect.width, lessThan(mask.width));
   });
 
   testWidgets('maskAllText and maskAllImages cover every text and image', (
@@ -109,10 +108,10 @@ void main() {
     final element = boundary.currentContext! as Element;
     final box = element.findRenderObject()! as RenderBox;
 
-    expect(scanMasks(element, box).rects, isEmpty);
-    expect(scanMasks(element, box, maskText: true).rects, hasLength(1));
+    expect(scanMasks(element, box).shapes, isEmpty);
+    expect(scanMasks(element, box, maskText: true).shapes, hasLength(1));
     expect(
-      scanMasks(element, box, maskText: true, maskImages: true).rects,
+      scanMasks(element, box, maskText: true, maskImages: true).shapes,
       hasLength(2),
     );
   });
@@ -139,11 +138,11 @@ void main() {
     final ratio = width / tester.getSize(find.byKey(boundary)).width;
     Offset scaled(Offset o) => o * ratio;
 
-    final mask = scaled(tester.getCenter(find.byType(NabrilaMask)));
-    expect(
-      _pixel(pixels, width, mask.dx.round(), mask.dy.round()),
-      replayMaskColor,
-    );
+    // Where the text was there is a softened bar, not the glyph's color.
+    final text = scaled(tester.getCenter(find.text('4242')));
+    final covered = _pixel(pixels, width, text.dx.round(), text.dy.round());
+    expect(covered.a, 1);
+    expect(covered.r, greaterThan(0.2));
     final red = scaled(tester.getCenter(find.byType(Container).last));
     expect(_pixel(pixels, width, red.dx.round(), red.dy.round()), _red);
     expect(recorder.stats.syncMicros, hasLength(1));

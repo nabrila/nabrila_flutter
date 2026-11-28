@@ -78,6 +78,29 @@ void main() {
     expect(isMaterialPlumbing(bundled.Material()), isTrue);
     expect(isMaterialControl(material.Text('a')), isFalse);
     expect(isTextField(material.Text('a')), isFalse);
+    expect(
+      fieldLabel(
+        material.TextField(
+          decoration: material.InputDecoration(labelText: ' Email '),
+        ),
+      ),
+      'Email',
+    );
+    expect(
+      fieldLabel(
+        bundled.TextField(
+          decoration: bundled.InputDecoration(hintText: 'Search'),
+        ),
+      ),
+      'Search',
+    );
+    expect(fieldLabel(cupertino.CupertinoTextField(placeholder: 'PIN')), 'PIN');
+    expect(
+      fieldLabel(bundled_cupertino.CupertinoTextField(placeholder: 'Name')),
+      'Name',
+    );
+    expect(fieldLabel(material.TextField()), isNull);
+    expect(fieldLabel(material.Text('Email')), isNull);
   });
 
   for (final library in <_Library>[_material, _bundled]) {
