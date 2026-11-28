@@ -29,6 +29,12 @@ class ReportOutbox {
   /// Reports older than this are dropped: the tester has long moved on.
   static const Duration maxAge = Duration(days: 7);
 
+  /// A report the team's plan holds back ([PendingReport.waitsForPlan])
+  /// lives longer: a month used up on the 2nd resets 29 days later, and the
+  /// app may not be opened again until a few days after the 1st. Past this,
+  /// a paused app that nobody picked again is not coming back for it.
+  static const Duration maxPlanAge = Duration(days: 35);
+
   /// At most this many reports wait; the oldest go first.
   static const int maxReports = 10;
 
@@ -105,7 +111,8 @@ class ReportOutbox {
       }
       // A clock moved by days either way counts as old too: better than a
       // report that never expires.
-      if (report == null || now.difference(report.createdAt).abs() > maxAge) {
+      final life = report != null && report.waitsForPlan ? maxPlanAge : maxAge;
+      if (report == null || now.difference(report.createdAt).abs() > life) {
         await PendingReport._deleteFiles(this, name);
         continue;
       }
@@ -166,6 +173,10 @@ class PendingReport {
   /// The tester already saw the link.
   bool shown = false;
 
+  /// The team's plan refused it (month used up, app paused): it waits for
+  /// the plan, up to [ReportOutbox.maxPlanAge], instead of backing off.
+  bool waitsForPlan = false;
+
   bool get sent => sentId != null;
 
   /// Nothing left to do: the link was seen and the key, if needed, stored.
@@ -184,19 +195,44 @@ class PendingReport {
   /// The longest wait between two attempts.
   static const Duration maxWait = Duration(hours: 1);
 
+  /// The longest wait of a report that [waitsForPlan], even when the month
+  /// resets later: a team that upgrades mid-month gets the report within a
+  /// day of the app being open. Each try sends the whole report again, so
+  /// it is not more often.
+  static const Duration maxPlanWait = Duration(days: 1);
+
+  /// Up to this much is added to a wait for the plan, so the phones of a
+  /// whole team do not all come back at 00:00 UTC on the 1st.
+  static const Duration planSpread = Duration(minutes: 30);
+
   /// Whether an automatic attempt is due at [now]. A wait longer than the
   /// longest backoff means the clock went back: it is due.
   bool dueAt(DateTime now) {
     final wait = nextAt.difference(now.toUtc());
-    return wait <= Duration.zero || wait > maxWait * 1.25;
+    final longest = waitsForPlan ? maxPlanWait + planSpread : maxWait;
+    return wait <= Duration.zero || wait > longest * 1.25;
   }
 
   /// Records a failed attempt and waits longer before the next one: 30 s,
   /// 1, 2, 4, 8 minutes and so on, up to an hour, with some jitter so many
   /// phones that lost the same network do not all come back at once. The
   /// server's `Retry-After`, when longer, wins.
-  Future<void> failed({Duration? retryAfter}) async {
+  ///
+  /// With [waitsForPlan] the plan refused it: it waits what the server asked
+  /// (the reset of the month), a day at most, plus a spread, and lives up to
+  /// [ReportOutbox.maxPlanAge] from then on.
+  Future<void> failed({Duration? retryAfter, bool waitsForPlan = false}) async {
     attempts++;
+    if (waitsForPlan) {
+      this.waitsForPlan = true;
+      var wait = retryAfter ?? maxPlanWait;
+      if (wait > maxPlanWait) wait = maxPlanWait;
+      final spread = planSpread.inMilliseconds * Random().nextDouble();
+      nextAt = _outbox._now().add(
+        wait + Duration(milliseconds: spread.round()),
+      );
+      return _save();
+    }
     final base = Duration(seconds: 30 * (1 << min(attempts - 1, 7)));
     final capped = base > maxWait ? maxWait : base;
     final jitter = capped.inMilliseconds * (0.8 + 0.4 * Random().nextDouble());
@@ -205,6 +241,26 @@ class PendingReport {
     nextAt = _outbox._now().add(wait);
     await _save();
   }
+
+  /// Another report for the same app was just held by the plan: this one
+  /// would be refused the same way, so it waits as long instead of sending
+  /// its bytes for nothing.
+  Future<void> waitLike(PendingReport held) async {
+    waitsForPlan = true;
+    if (held.nextAt.isAfter(nextAt)) nextAt = held.nextAt;
+    await _save();
+  }
+
+  /// The plan lets reports in again (another one for the same app just went
+  /// out): this one is due now instead of at its next daily try.
+  Future<void> retryNow() async {
+    nextAt = _outbox._now();
+    await _save();
+  }
+
+  /// Whether this report goes to the same app on the same server as [other].
+  bool sameDestination(PendingReport other) =>
+      appKey == other.appKey && endpoint == other.endpoint;
 
   /// The server made the report. The envelope is no longer needed; the
   /// state stays until [settled].
@@ -259,6 +315,7 @@ class PendingReport {
         'keyPending': keyPending,
         'keyToken': keyToken,
         'shown': shown,
+        if (waitsForPlan) 'waitsForPlan': true,
       }),
     ),
   );
@@ -295,7 +352,8 @@ class PendingReport {
         ..keyToken = json['keyToken'] is String
             ? json['keyToken'] as String
             : null
-        ..shown = json['shown'] == true;
+        ..shown = json['shown'] == true
+        ..waitsForPlan = json['waitsForPlan'] == true;
     } on Object {
       return null;
     }

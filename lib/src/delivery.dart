@@ -29,7 +29,9 @@ class DeliveryOutcome {
 
 /// Sends reports so that none is lost (D28): each one is written to the
 /// [ReportOutbox] before its first attempt and deleted only when the server
-/// confirms it (and the tester saw its link) or refuses it for good.
+/// confirms it (and the tester saw its link) or refuses it for good. A
+/// refusal of the team's plan (month used up, app paused) is not for good:
+/// the report waits for the 1st or for the team to change its plan.
 /// Whatever could not go out is tried again when the app starts, when it
 /// comes back to the foreground, and on a growing timer while it stays open.
 class ReportDelivery {
@@ -78,6 +80,10 @@ class ReportDelivery {
   Future<ReportOutbox?>? _outbox;
   Future<void>? _running;
   bool _drainAgain = false;
+
+  /// Some saved report waits for the plan; until one does, a send never
+  /// lists the outbox to wake them.
+  bool _planHolds = false;
   bool _closed = false;
   Timer? _timer;
   AppLifecycleListener? _lifecycle;
@@ -172,10 +178,20 @@ class ReportDelivery {
           shown: true,
         ),
       );
+      if (pending != null) await _quietly(() => _wakeHeld(pending));
       return DeliveryOutcome.sent(result);
     } on UploadException catch (e) {
       if (e.retryable && pending != null) {
-        await _quietly(() => pending.failed(retryAfter: e.retryAfter));
+        await _quietly(
+          () => pending.failed(
+            retryAfter: e.retryAfter,
+            waitsForPlan: e.waitsForPlan,
+          ),
+        );
+        if (e.waitsForPlan) {
+          _planHolds = true;
+          await _quietly(() => _holdOthers(pending));
+        }
         return DeliveryOutcome.failed(e.failure, saved: true);
       }
       await _quietly(() async => pending?.remove());
@@ -228,12 +244,33 @@ class ReportDelivery {
   Future<void> _drainOnce() async {
     final outbox = await _outboxOnce();
     if (outbox == null) return;
-    for (final pending in await outbox.pending()) {
+    final all = await outbox.pending();
+    // Reports the plan holds back (still waiting from an earlier round, or
+    // refused in this one): the others for the same app would be refused
+    // too, so they wait with them, whatever order they come in.
+    final now = _clock();
+    final held = [
+      for (final p in all)
+        if (!p.sent && p.waitsForPlan && !p.dueAt(now)) p,
+    ];
+    if (held.isNotEmpty) _planHolds = true;
+    for (final pending in all) {
       if (_closed) return;
       if (_claimed.contains(pending.name)) continue;
+      if (!pending.sent) {
+        final like = held
+            .where((h) => h != pending && pending.sameDestination(h))
+            .firstOrNull;
+        if (like != null) {
+          if (pending.dueAt(_clock())) {
+            await _quietly(() => pending.waitLike(like));
+          }
+          continue;
+        }
+      }
       // One odd report never stops the others.
       try {
-        if (!await _drainOne(pending)) return;
+        if (!await _drainOne(pending, held)) return;
       } on Object catch (e) {
         debugPrint('nabrila: could not send a saved report: $e');
         try {
@@ -246,8 +283,11 @@ class ReportDelivery {
   }
 
   /// Handles one waiting report. False when the network is down and the
-  /// round should stop.
-  Future<bool> _drainOne(PendingReport pending) async {
+  /// round should stop. A report the plan refuses is added to [held].
+  Future<bool> _drainOne(
+    PendingReport pending,
+    List<PendingReport> held,
+  ) async {
     if (pending.sent) {
       if (!pending.shown) _announce(pending);
       if (pending.keyPending && pending.dueAt(_clock())) {
@@ -282,16 +322,61 @@ class ReportDelivery {
         shown: false,
       );
       _announce(pending);
+      if (await _wakeHeld(pending)) _drainAgain = true;
     } on UploadException catch (e) {
       if (!e.retryable) {
         await pending.remove();
         return true;
       }
-      await pending.failed(retryAfter: e.retryAfter);
+      await pending.failed(
+        retryAfter: e.retryAfter,
+        waitsForPlan: e.waitsForPlan,
+      );
+      if (e.waitsForPlan) {
+        _planHolds = true;
+        held.add(pending);
+      }
       // Still no network: the others would fail the same way.
       if (e.failure == UploadFailure.network) return false;
     }
     return true;
+  }
+
+  /// The plan refused [refused] while the tester watched: the other saved
+  /// reports for the same app wait as long, instead of each sending its
+  /// bytes once more to hear the same answer.
+  Future<void> _holdOthers(PendingReport refused) async {
+    final outbox = await _outboxOnce();
+    if (outbox == null) return;
+    for (final other in await outbox.pending()) {
+      if (other.name == refused.name || other.sent) continue;
+      if (_claimed.contains(other.name) || !other.sameDestination(refused)) {
+        continue;
+      }
+      await other.waitLike(refused);
+    }
+  }
+
+  /// [sent] went out: if reports for the same app were waiting for the
+  /// plan, the plan lets them in again (the month reset or the team
+  /// upgraded), so they are due now. True when it woke any.
+  Future<bool> _wakeHeld(PendingReport sent) async {
+    if (!_planHolds) return false;
+    final outbox = await _outboxOnce();
+    if (outbox == null) return false;
+    var woke = false;
+    for (final other in await outbox.pending()) {
+      if (other.sent || !other.waitsForPlan || other.name == sent.name) {
+        continue;
+      }
+      if (_claimed.contains(other.name) || !other.sameDestination(sent)) {
+        continue;
+      }
+      await other.retryNow();
+      woke = true;
+    }
+    if (woke && _running == null) unawaited(drain());
+    return woke;
   }
 
   /// Shows the link of a report sent in the background, once.
@@ -381,6 +466,7 @@ class ReportDelivery {
         final fast = _clock().difference(started) < const Duration(seconds: 10);
         final again =
             e.retryable &&
+            !e.waitsForPlan &&
             e.failure != UploadFailure.rateLimited &&
             fast &&
             attempt < quickRetries.length;

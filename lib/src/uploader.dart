@@ -46,6 +46,14 @@ class UploadException implements Exception {
   /// Whether the same bytes may succeed later.
   bool get retryable => !permanent;
 
+  /// The API refused it for the team's plan: the month's reports are used
+  /// up (`quota`) or the app is paused (`plan_limit`, after a downgrade or
+  /// in a frozen workspace). The report waits on the phone for the month to
+  /// reset or the team to change its plan; no quick retry helps.
+  bool get waitsForPlan =>
+      !permanent &&
+      (failure == UploadFailure.quota || failure == UploadFailure.planLimit);
+
   @override
   String toString() => 'UploadException($failure, $statusCode)';
 }
@@ -343,10 +351,22 @@ const Map<String, UploadFailure> _permanent = {
   'suspended': UploadFailure.suspended,
   'too_large': UploadFailure.tooLarge,
   'bad_envelope': UploadFailure.badEnvelope,
+};
+
+/// Codes of the Nabrila API that pass when the team's plan allows it again:
+/// the month resets on the 1st (UTC) or the team upgrades, or picks the app
+/// again after a downgrade (D28). Up to 0.3.0 they were final and the report
+/// was lost.
+const Map<String, UploadFailure> _waitForPlan = {
   'quota': UploadFailure.quota,
-  // 403 after a downgrade left the app over its plan's app quota (AUD-15).
+  // 403 after a downgrade left the app outside its plan, or the workspace
+  // is frozen (AUD-15, migration 0042).
   'plan_limit': UploadFailure.planLimit,
 };
+
+/// The longest `Retry-After` taken as said: a month's reset is never further
+/// away than 31 days. Other codes wait an hour at most.
+const Duration _longestPlanWait = Duration(days: 32);
 
 UploadException _failure(http.Response response) {
   // The contract says `{"error": "<code>"}`; `reason` is accepted too.
@@ -361,14 +381,17 @@ UploadException _failure(http.Response response) {
     code = null;
   }
   final status = response.statusCode;
+  final plan = _waitForPlan[code];
+  final ceiling = plan == null ? 3600 : _longestPlanWait.inSeconds;
   final seconds = int.tryParse(response.headers['retry-after']?.trim() ?? '');
   final retryAfter = seconds == null || seconds < 0
       ? null
-      : Duration(seconds: seconds.clamp(0, 3600));
+      : Duration(seconds: seconds.clamp(0, ceiling));
   final permanent = _permanent[code];
   if (permanent != null) {
     return UploadException(permanent, status, retryAfter, true);
   }
+  if (plan != null) return UploadException(plan, status, retryAfter);
   // Anything else did not come from the API's own refusals: it is told as
   // a server problem and retried.
   final failure = status == 429 || code == 'rate_limited'

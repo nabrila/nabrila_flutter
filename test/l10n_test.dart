@@ -19,4 +19,20 @@ void main() {
       contains('monthly report limit'),
     );
   });
+
+  test('a report the plan holds back says it is saved, in every language', () {
+    for (final code in ['en', 'es', 'pt']) {
+      final s = NabrilaStrings.forLocale(Locale(code));
+      expect(s.errQuotaSaved, isNot(s.errQuota), reason: code);
+      expect(s.errPlanLimitSaved, isNot(s.errPlanLimit), reason: code);
+      expect(s.errPlanLimitSaved, contains('35'), reason: code);
+    }
+    final es = NabrilaStrings.forLocale(const Locale('es'));
+    expect(es.errQuotaSaved, contains('guardado'));
+    expect(es.errQuotaSaved, contains('próximo mes'));
+    expect(
+      NabrilaStrings.forLocale(const Locale('pt')).errPlanLimitSaved,
+      contains('salvo'),
+    );
+  });
 }

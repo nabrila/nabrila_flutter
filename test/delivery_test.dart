@@ -255,22 +255,152 @@ void main() {
     },
   );
 
+  http.Response refusal(int status, String code, int retryAfter) =>
+      http.Response(
+        jsonEncode({'error': code}),
+        status,
+        headers: {'retry-after': '$retryAfter'},
+      );
+
   test(
-    'plan_limit (403) is permanent: not kept, not retried (AUD-15)',
+    'a used-up month keeps the report until the 1st, without quick retries',
     () async {
+      // 26 Nov 12:00 UTC: 4 days and 12 hours until 1 Dec.
       final server = _Server()
-        ..intercept = http.Response('{"error":"plan_limit"}', 403);
+        ..intercept = refusal(429, 'quota', 4 * 86400 + 12 * 3600);
       final d = delivery(server);
       final sealed = _sealed(7);
-      final pending = await d.keep(sealed);
+      final pending = (await d.keep(sealed))!;
       final outcome = await d.deliver(sealed, pending);
-      expect(outcome.failure, UploadFailure.planLimit);
-      expect(outcome.saved, isFalse);
-      expect(files(), isEmpty);
+      expect(outcome.failure, UploadFailure.quota);
+      expect(outcome.saved, isTrue);
       expect(server.posts, 1, reason: 'no quick retries');
-      // The outbox has nothing left to try.
+      expect(slept, isEmpty);
+      expect(pending.waitsForPlan, isTrue);
+      // Asks again in a day at most (a mid-month upgrade), plus a spread.
+      final wait = pending.nextAt.difference(now);
+      expect(wait, greaterThanOrEqualTo(PendingReport.maxPlanWait));
+      expect(
+        wait,
+        lessThanOrEqualTo(PendingReport.maxPlanWait + PendingReport.planSpread),
+      );
+      d.release(pending);
+      await d.drain();
+      expect(server.posts, 1, reason: 'not due yet');
+
+      // Past the outbox's usual week, still waiting.
+      now = now.add(const Duration(days: 10));
+      final left = await ReportOutbox(dir, clock: () => now).pending();
+      expect(left, hasLength(1));
+      expect(left.single.waitsForPlan, isTrue);
+      expect(left.single.dueAt(now), isTrue);
+
+      // The month reset: it goes out, once, and its link is announced.
+      server.intercept = null;
+      final next = delivery(server);
+      await next.drain();
+      next.dispose();
+      expect(server.reports, 1);
+      expect(next.delivered.value.single.id, 'rep1');
+      expect(files().where((f) => f.endsWith('.nbr')), isEmpty);
+    },
+  );
+
+  test('a reset closer than a day is waited as the server says', () async {
+    final server = _Server()..intercept = refusal(429, 'quota', 3600);
+    final d = delivery(server);
+    final sealed = _sealed(7);
+    final pending = (await d.keep(sealed))!;
+    await d.deliver(sealed, pending);
+    final wait = pending.nextAt.difference(now);
+    expect(wait, greaterThanOrEqualTo(const Duration(hours: 1)));
+    expect(
+      wait,
+      lessThanOrEqualTo(const Duration(hours: 1) + PendingReport.planSpread),
+    );
+  });
+
+  test(
+    'an app paused by the plan holds every saved report with one upload',
+    () async {
+      final server = _Server()..intercept = refusal(403, 'plan_limit', 86400);
+      final d = delivery(server);
+      for (var i = 0; i < 3; i++) {
+        final p = await d.keep(_sealed(i));
+        d.release(p);
+      }
+      await d.drain();
+      // The first refusal answers for the other two.
+      expect(server.posts, 1);
+      final left = await ReportOutbox(dir, clock: () => now).pending();
+      expect(left, hasLength(3));
+      expect(left.map((p) => p.waitsForPlan), everyElement(isTrue));
+      expect(left.map((p) => p.dueAt(now)), everyElement(isFalse));
+
+      // A new one while the tester watches is tried once and told it waits.
+      final sealed = _sealed(9);
+      final outcome = await d.deliver(sealed, await d.keep(sealed));
+      expect(outcome.failure, UploadFailure.planLimit);
+      expect(outcome.saved, isTrue);
+      expect(server.posts, 2);
+      d.dispose();
+
+      // The team picks the app again: a day later all four go out.
+      server.intercept = null;
+      now = now.add(const Duration(days: 1, hours: 1));
+      final next = delivery(server);
+      await next.drain();
+      next.dispose();
+      expect(server.reports, 4);
+    },
+  );
+
+  test(
+    'once one report for the app goes out, the held ones go right away',
+    () async {
+      final server = _Server()..intercept = refusal(429, 'quota', 86400 * 3);
+      final d = delivery(server);
+      for (var i = 0; i < 2; i++) {
+        final p = await d.keep(_sealed(i));
+        d.release(p);
+      }
       await d.drain();
       expect(server.posts, 1);
+
+      // The team upgraded: the next report the tester sends goes out, and
+      // the two saved ones follow without waiting for their daily try.
+      server.intercept = null;
+      final sealed = _sealed(9);
+      final outcome = await d.deliver(sealed, await d.keep(sealed));
+      expect(outcome.result, isNotNull);
+      await d.drain();
+      d.dispose();
+      expect(server.reports, 3);
+      expect(d.delivered.value, hasLength(2));
+    },
+  );
+
+  test('a report the plan holds back is dropped after 35 days', () async {
+    final server = _Server()..intercept = refusal(403, 'plan_limit', 86400);
+    final d = delivery(server);
+    final sealed = _sealed(7);
+    await d.deliver(sealed, await d.keep(sealed));
+    d.dispose();
+    now = now.add(ReportOutbox.maxPlanAge - const Duration(hours: 1));
+    expect(await ReportOutbox(dir, clock: () => now).pending(), hasLength(1));
+    now = now.add(const Duration(hours: 2));
+    expect(await ReportOutbox(dir, clock: () => now).pending(), isEmpty);
+    expect(files(), isEmpty);
+  });
+
+  test(
+    'without a disk the plan\'s refusal still says nothing was kept',
+    () async {
+      final server = _Server()..intercept = refusal(429, 'quota', 86400);
+      final d = delivery(server);
+      final outcome = await d.deliver(_sealed(7), null);
+      expect(outcome.failure, UploadFailure.quota);
+      expect(outcome.saved, isFalse);
     },
   );
 

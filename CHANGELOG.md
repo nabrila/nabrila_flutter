@@ -1,3 +1,17 @@
+## 0.3.1
+
+- A report sent when the workspace used up its monthly quota, or when the app
+  is outside the team's plan (after a downgrade, or in a frozen workspace), is
+  no longer lost. It stays in the phone's outbox and goes out on its own when
+  the month resets on the 1st (UTC) or the team changes its plan. It waits what
+  the server's `Retry-After` says, a day at most and with up to 30 minutes of
+  spread, and lives up to 35 days on the phone. The other saved reports for
+  the same app wait with it instead of each uploading again, and all go out as
+  soon as one report for that app gets through. The tester reads
+  that the report is saved and when it will go out.
+- `UploadException.waitsForPlan` tells these refusals apart; `quota` and
+  `plan_limit` are no longer `permanent`.
+
 ## 0.3.0
 
 - Text fields leave the screenshot covered as they already left the replay, so

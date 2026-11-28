@@ -238,6 +238,52 @@ void main() {
     expect((await failWith(500, {'error': 'x'})).failure, UploadFailure.server);
   });
 
+  test('the plan\'s refusals wait instead of being final (D28)', () async {
+    Future<UploadException> failWithHeader(
+      int status,
+      String code,
+      String retryAfter,
+    ) async {
+      try {
+        await upload(
+          MockClient(
+            (_) async => http.Response(
+              jsonEncode({'error': code}),
+              status,
+              headers: {'retry-after': retryAfter},
+            ),
+          ),
+        );
+      } on UploadException catch (e) {
+        return e;
+      }
+      throw StateError('expected a failure');
+    }
+
+    // Twenty days to the 1st: kept as said, not cut to an hour.
+    final quota = await failWithHeader(429, 'quota', '1728000');
+    expect(quota.failure, UploadFailure.quota);
+    expect(quota.retryable, isTrue);
+    expect(quota.waitsForPlan, isTrue);
+    expect(quota.retryAfter, const Duration(days: 20));
+    // A month is never longer than 31 days.
+    expect(
+      (await failWithHeader(429, 'quota', '99999999')).retryAfter,
+      const Duration(days: 32),
+    );
+
+    final paused = await failWithHeader(403, 'plan_limit', '86400');
+    expect(paused.failure, UploadFailure.planLimit);
+    expect(paused.waitsForPlan, isTrue);
+    expect(paused.retryAfter, const Duration(days: 1));
+
+    // Other refusals keep their one-hour ceiling and are not the plan's.
+    final busy = await failWithHeader(429, 'rate_limited', '99999');
+    expect(busy.waitsForPlan, isFalse);
+    expect(busy.retryAfter, const Duration(hours: 1));
+    expect((await failWithHeader(403, 'suspended', '60')).retryable, isFalse);
+  });
+
   test('a network error becomes UploadFailure.network', () async {
     await expectLater(
       upload(MockClient((_) async => throw http.ClientException('offline'))),

@@ -36,6 +36,8 @@ class NabrilaStrings {
   String get errTooLarge => _t('errTooLarge');
   String get errQuota => _t('errQuota');
   String get errPlanLimit => _t('errPlanLimit');
+  String get errQuotaSaved => _t('errQuotaSaved');
+  String get errPlanLimitSaved => _t('errPlanLimitSaved');
   String get errRateLimited => _t('errRateLimited');
   String get errBadEnvelope => _t('errBadEnvelope');
   String get errNetwork => _t('errNetwork');
@@ -105,6 +107,8 @@ const Map<String, String> _en = {
   'errTooLarge': 'The report is too large to send.',
   'errQuota': 'This app reached its monthly report limit. Ask your team to check their Nabrila plan.',
   'errPlanLimit': 'This app is no longer covered by your team\'s Nabrila plan, which now allows fewer apps. Ask your team to check it.',
+  'errQuotaSaved': 'This app reached its monthly report limit. Your report is saved on this phone and will be sent on its own when the limit renews at the start of next month, or sooner if your team upgrades its Nabrila plan.',
+  'errPlanLimitSaved': 'This app is not covered by your team\'s Nabrila plan right now. Your report is saved on this phone and will be sent on its own if your team brings the app back into its plan within the next 35 days.',
   'errRateLimited': 'Too many reports in a short time. Try again in a minute.',
   'errBadEnvelope': 'The server rejected the report.',
   'errNetwork': 'No connection. Check your network and try again.',
@@ -169,6 +173,8 @@ const Map<String, String> _es = {
   'errTooLarge': 'El reporte es demasiado grande para enviarlo.',
   'errQuota': 'Esta app alcanzó su límite mensual de reportes. Pide a tu equipo que revise su plan de Nabrila.',
   'errPlanLimit': 'Esta app quedó fuera del plan de Nabrila de tu equipo, que ahora admite menos apps. Pide a tu equipo que lo revise.',
+  'errQuotaSaved': 'Esta app alcanzó su límite mensual de reportes. Tu reporte quedó guardado en este teléfono y se enviará solo cuando el límite se renueve a inicios del próximo mes, o antes si tu equipo amplía su plan de Nabrila.',
+  'errPlanLimitSaved': 'Esta app está fuera del plan de Nabrila de tu equipo por ahora. Tu reporte quedó guardado en este teléfono y se enviará solo si tu equipo vuelve a incluir la app en su plan en los próximos 35 días.',
   'errRateLimited':
       'Demasiados reportes en poco tiempo. Inténtalo de nuevo en un minuto.',
   'errBadEnvelope': 'El servidor rechazó el reporte.',
@@ -232,6 +238,8 @@ const Map<String, String> _pt = {
   'errTooLarge': 'O relatório é grande demais para ser enviado.',
   'errQuota': 'Este app atingiu o limite mensal de relatórios. Peça à equipe para revisar o plano do Nabrila.',
   'errPlanLimit': 'Este app ficou fora do plano do Nabrila da sua equipe, que agora permite menos apps. Peça à equipe para revisá-lo.',
+  'errQuotaSaved': 'Este app atingiu o limite mensal de relatórios. Seu relatório ficou salvo neste celular e será enviado sozinho quando o limite for renovado no início do próximo mês, ou antes se a sua equipe ampliar o plano do Nabrila.',
+  'errPlanLimitSaved': 'Este app está fora do plano do Nabrila da sua equipe por enquanto. Seu relatório ficou salvo neste celular e será enviado sozinho se a sua equipe voltar a incluir o app no plano nos próximos 35 dias.',
   'errRateLimited':
       'Relatórios demais em pouco tempo. Tente de novo em um minuto.',
   'errBadEnvelope': 'O servidor rejeitou o relatório.',

@@ -184,12 +184,14 @@ class _CaptureFlowState extends State<_CaptureFlow> {
     });
   }
 
+  /// What went wrong. A report the plan holds back on the phone says when
+  /// it goes out instead of the plain refusal.
   String _failureText(UploadFailure failure) => switch (failure) {
     UploadFailure.invalidKey => s.errInvalidKey,
     UploadFailure.suspended => s.errSuspended,
     UploadFailure.tooLarge => s.errTooLarge,
-    UploadFailure.quota => s.errQuota,
-    UploadFailure.planLimit => s.errPlanLimit,
+    UploadFailure.quota => _saved ? s.errQuotaSaved : s.errQuota,
+    UploadFailure.planLimit => _saved ? s.errPlanLimitSaved : s.errPlanLimit,
     UploadFailure.rateLimited => s.errRateLimited,
     UploadFailure.badEnvelope => s.errBadEnvelope,
     UploadFailure.network => s.errNetwork,
@@ -416,6 +418,9 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   Widget _failedView() {
     final failure = _failure ?? UploadFailure.server;
     final editAgain = _drawingLost || failure == UploadFailure.tooLarge;
+    // Those texts already say the report is saved and when it goes out.
+    final heldByPlan =
+        failure == UploadFailure.quota || failure == UploadFailure.planLimit;
     final canRetry =
         !editAgain &&
         failure != UploadFailure.quota &&
@@ -432,7 +437,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
               _drawingLost ? s.errDrawing : _failureText(failure),
               textAlign: TextAlign.center,
             ),
-            if (_saved) ...[
+            if (_saved && !heldByPlan) ...[
               const SizedBox(height: 12),
               Text(
                 s.savedForLater,
