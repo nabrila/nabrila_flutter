@@ -64,6 +64,14 @@ Future<void> _until(
   await tester.pump();
 }
 
+/// Opens the flow and goes to its second step, where Send is.
+Future<void> _openToSend(WidgetTester tester) async {
+  await tester.runAsync(() async => tester.tap(_bug));
+  await _until(tester, () => find.text('Next').evaluate().isNotEmpty);
+  await tester.tap(find.text('Next'));
+  await tester.pump();
+}
+
 void main() {
   tearDown(() => Nabrila.debugSetRuntime(null));
 
@@ -144,17 +152,18 @@ void main() {
 
     await tester.runAsync(() async {
       await tester.tap(_bug);
-      for (var i = 0; i < 20 && find.text('Send').evaluate().isEmpty; i++) {
+      for (var i = 0; i < 20 && find.text('Next').evaluate().isEmpty; i++) {
         await tester.pump();
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
     });
     await tester.pump();
-    expect(find.text('Report'), findsOneWidget);
+    // Step 1 is the screenshot alone: no field of its own, no Send.
+    expect(find.byType(TextField), findsOneWidget, reason: "the app's own");
+    expect(find.text('Send'), findsNothing);
 
-    // The tester says what kind of report it is and points at the button.
-    await tester.tap(find.text('Looks wrong'));
-    await tester.tap(find.text('Point'));
+    // The tester points at the button.
+    await tester.tap(find.byTooltip('Point'));
     await tester.pump();
     final picture = tester.getRect(find.byType(RawImage));
     await tester.tapAt(
@@ -168,7 +177,16 @@ void main() {
     expect(find.textContaining('"Pay now"'), findsOneWidget);
     expect(find.textContaining('test/scope_test.dart:'), findsOneWidget);
 
-    // What gets sent, before sending.
+    // Step 2: the kind, the note and what is sent, in plain words.
+    await tester.tap(find.text('Next'));
+    await tester.pump();
+    await tester.tap(find.text('Looks wrong'));
+    await tester.pump();
+    expect(find.textContaining('"Pay now"'), findsOneWidget);
+    expect(find.text('This screenshot, with your marks'), findsOneWidget);
+    expect(find.text('Encrypted on this phone before it leaves'), findsOne);
+
+    // The whole list, before sending.
     await tester.tap(find.text('What gets sent'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Data from the app: env, auth_token'), findsOne);
@@ -262,14 +280,20 @@ void main() {
       });
       await tester.pump();
       expect(find.byType(RawImage), findsOneWidget);
-      // Every kind picked, a point marked and the sheet opened: the longest
-      // texts of the flow, all on screen.
-      await tester.tap(find.byType(ChoiceChip).at(2));
+      // A point marked, every kind picked and the sheet opened: the longest
+      // texts of the flow, all on screen, in both steps.
       await tester.tap(find.byIcon(Icons.my_location));
       await tester.pump();
       await tester.tapAt(tester.getCenter(find.byType(RawImage)));
       await tester.pump();
-      await tester.tap(find.byIcon(Icons.info_outline));
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byType(FilledButton));
+      await tester.pump();
+      await tester.tap(find.byType(ChoiceChip).at(2));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.byIcon(Icons.lock_outline));
+      await tester.tap(find.byIcon(Icons.lock_outline));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       runtime.delivery.dispose();
@@ -376,8 +400,7 @@ void main() {
     Nabrila.debugSetRuntime(runtime);
     await tester.pumpWidget(_app());
 
-    await tester.runAsync(() async => tester.tap(_bug));
-    await _until(tester, () => find.text('Send').evaluate().isNotEmpty);
+    await _openToSend(tester);
     await tester.runAsync(() async => tester.tap(find.text('Send')));
     // Three quick attempts, one and three seconds apart.
     await _until(
@@ -424,8 +447,7 @@ void main() {
     );
     Nabrila.debugSetRuntime(runtime);
     await tester.pumpWidget(_app());
-    await tester.runAsync(() async => tester.tap(_bug));
-    await _until(tester, () => find.text('Send').evaluate().isNotEmpty);
+    await _openToSend(tester);
     final send = find.text('Send');
     await tester.runAsync(() async {
       await tester.tap(send);
@@ -451,8 +473,7 @@ void main() {
     );
     Nabrila.debugSetRuntime(runtime);
     await tester.pumpWidget(_app());
-    await tester.runAsync(() async => tester.tap(_bug));
-    await _until(tester, () => find.text('Send').evaluate().isNotEmpty);
+    await _openToSend(tester);
     await tester.runAsync(() async => tester.tap(find.text('Send')));
     await _until(
       tester,

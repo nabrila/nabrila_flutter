@@ -213,13 +213,13 @@ void main() {
     );
     await tester.runAsync(() async {
       shakes.add(null);
-      for (var i = 0; i < 20 && find.text('Send').evaluate().isEmpty; i++) {
+      for (var i = 0; i < 20 && find.text('Next').evaluate().isEmpty; i++) {
         await tester.pump();
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
     });
     await tester.pump();
-    expect(find.text('Send'), findsOneWidget);
+    expect(find.text('Next'), findsOneWidget);
     runtime.delivery.dispose();
   });
 

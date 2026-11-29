@@ -5,10 +5,13 @@ import 'annotation_canvas.dart';
 import 'annotations.dart';
 import 'capture.dart';
 import 'clipboard.dart';
+import 'describe_step.dart';
 import 'element_locator.dart';
 import 'envelope.dart';
+import 'flow_style.dart';
 import 'l10n.dart';
 import 'manifest.dart';
+import 'mark_step.dart';
 import 'outbox.dart';
 import 'replay/replay_recorder.dart';
 import 'report_details.dart';
@@ -17,7 +20,15 @@ import 'uploader.dart';
 
 enum _Phase { editing, sending, done, failed }
 
-/// Full-screen capture flow: draw, hide, write a note, send, get the link.
+/// The system back button, pressed while the flow is open. The scope hears
+/// it before the app's own navigator does and passes it here, so back never
+/// moves the app behind the flow.
+class FlowBack extends ChangeNotifier {
+  void press() => notifyListeners();
+}
+
+/// Full-screen capture flow in two steps: mark the screenshot, then say what
+/// happened and see what is sent; then send and get the link.
 /// It lives in its own `MaterialApp` because the scope sits above the app's
 /// own `Navigator`, `Overlay` and theme.
 class NabrilaCaptureOverlay extends StatelessWidget {
@@ -31,6 +42,7 @@ class NabrilaCaptureOverlay extends StatelessWidget {
     this.replay,
     this.locate,
     this.summary = const ReportSummary(),
+    this.back,
   });
 
   final ScreenCapture capture;
@@ -43,16 +55,13 @@ class NabrilaCaptureOverlay extends StatelessWidget {
   /// Finds the widget at a spot of the screenshot (`0..1`), in the live app.
   final PointedElement Function(Offset spot)? locate;
   final ReportSummary summary;
+  final FlowBack? back;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorSchemeSeed: const Color(0xFFE5484D),
-      ),
+      theme: flowTheme(),
       home: _CaptureFlow(
         capture: capture,
         runtime: runtime,
@@ -62,6 +71,7 @@ class NabrilaCaptureOverlay extends StatelessWidget {
         replay: replay,
         locate: locate,
         summary: summary,
+        back: back,
       ),
     );
   }
@@ -77,6 +87,7 @@ class _CaptureFlow extends StatefulWidget {
     this.replay,
     this.locate,
     this.summary = const ReportSummary(),
+    this.back,
   });
 
   final ScreenCapture capture;
@@ -89,6 +100,7 @@ class _CaptureFlow extends StatefulWidget {
   /// Finds the widget at a spot of the screenshot (`0..1`), in the live app.
   final PointedElement Function(Offset spot)? locate;
   final ReportSummary summary;
+  final FlowBack? back;
 
   @override
   State<_CaptureFlow> createState() => _CaptureFlowState();
@@ -111,14 +123,86 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   /// The drawings could not go on the screenshot; nothing was sent.
   bool _drawingLost = false;
 
+  /// 0: mark the screenshot. 1: say what happened and send.
+  int _step = 0;
+
+  /// The discard question is on screen.
+  bool _asking = false;
+
   NabrilaStrings get s => widget.strings;
 
   @override
+  void initState() {
+    super.initState();
+    widget.back?.addListener(_onBack);
+  }
+
+  @override
   void dispose() {
+    widget.back?.removeListener(_onBack);
     // A report still waiting goes out later on its own.
     widget.runtime.delivery.release(_pending);
     _note.dispose();
     super.dispose();
+  }
+
+  /// Something the person made would be lost by closing.
+  bool get _dirty =>
+      _annotations.isNotEmpty ||
+      _pointed != null ||
+      _kind != null ||
+      _note.text.trim().isNotEmpty;
+
+  void _toStep(int step) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _step = step);
+  }
+
+  /// Back: from step 2 to the drawing, from the drawing out (asking first
+  /// when something would be lost). While sending it waits.
+  void _onBack() {
+    switch (_phase) {
+      case _Phase.editing:
+        if (_step == 1) {
+          _toStep(0);
+        } else {
+          _requestClose();
+        }
+      case _Phase.sending:
+        return;
+      case _Phase.done || _Phase.failed:
+        widget.onClose();
+    }
+  }
+
+  Future<void> _requestClose() async {
+    if (!_dirty) {
+      widget.onClose();
+      return;
+    }
+    if (_asking) return;
+    _asking = true;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: FlowColors.night700,
+        title: Text(s.discardTitle),
+        content: Text(s.discardBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(s.keepEditing),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: FlowColors.danger),
+            child: Text(s.discard),
+          ),
+        ],
+      ),
+    );
+    _asking = false;
+    if (discard == true && mounted) widget.onClose();
   }
 
   Future<void> _send() async {
@@ -223,138 +307,58 @@ class _CaptureFlowState extends State<_CaptureFlow> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: switch (_phase) {
-          _Phase.editing => _editor(),
-          _Phase.sending => _message(
-            child: const CircularProgressIndicator(),
-            text: s.sending,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
+      },
+      child: Scaffold(
+        body: switch (_phase) {
+          _Phase.editing => _step == 0 ? _markStep() : _describeStep(),
+          _Phase.sending => SafeArea(
+            child: _message(
+              child: const CircularProgressIndicator(),
+              text: s.sending,
+            ),
           ),
-          _Phase.done => _doneView(_result!),
-          _Phase.failed => _failedView(),
+          _Phase.done => SafeArea(child: _doneView(_result!)),
+          _Phase.failed => SafeArea(child: _failedView()),
         },
       ),
     );
   }
 
-  Widget _editor() {
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  s.reportBug,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              TextButton(onPressed: widget.onClose, child: Text(s.cancel)),
-            ],
-          ),
-          Expanded(
-            child: AnnotationCanvas(
-              capture: widget.capture,
-              annotations: _annotations,
-              tool: _tool,
-              onChanged: () => setState(() {}),
-              pointed: _pointed == null
-                  ? null
-                  : Offset(_pointed!.xNorm, _pointed!.yNorm),
-              onPoint: _point,
-            ),
-          ),
-          if (_pointed != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: PointedChip(
-                strings: s,
-                element: _pointed!,
-                onClear: () => setState(() => _pointed = null),
-              ),
-            ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              // Narrow phones (320 pt) and long labels: it shrinks, never
-              // overflows.
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: SegmentedButton<AnnotationTool>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: AnnotationTool.pen,
-                        icon: const Icon(Icons.edit),
-                        label: Text(s.pen),
-                      ),
-                      ButtonSegment(
-                        value: AnnotationTool.block,
-                        icon: const Icon(Icons.crop_square),
-                        label: Text(s.hide),
-                      ),
-                      ButtonSegment(
-                        value: AnnotationTool.point,
-                        icon: const Icon(Icons.my_location),
-                        label: Text(s.point),
-                      ),
-                    ],
-                    selected: {_tool},
-                    onSelectionChanged: (v) => setState(() => _tool = v.first),
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: s.undo,
-                onPressed: _annotations.isEmpty
-                    ? null
-                    : () => setState(_annotations.removeLast),
-                icon: const Icon(Icons.undo),
-              ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: KindPicker(
-              strings: s,
-              value: _kind,
-              onChanged: (kind) => setState(() => _kind = kind),
-            ),
-          ),
-          TextField(
-            controller: _note,
-            maxLength: maxNoteLength,
-            maxLines: 2,
-            minLines: 1,
-            decoration: InputDecoration(
-              hintText: s.notePlaceholder,
-              border: const OutlineInputBorder(),
-            ),
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: () => showIncluded(context, s, widget.summary),
-                    icon: const Icon(Icons.info_outline, size: 18),
-                    label: Text(s.included, overflow: TextOverflow.ellipsis),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(onPressed: _send, child: Text(s.send)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _markStep() => MarkStep(
+    capture: widget.capture,
+    annotations: _annotations,
+    tool: _tool,
+    strings: s,
+    pointed: _pointed,
+    onTool: (tool) => setState(() => _tool = tool),
+    onChanged: () => setState(() {}),
+    onUndo: () => setState(_annotations.removeLast),
+    onPoint: _point,
+    onClearPoint: () => setState(() => _pointed = null),
+    onClose: _requestClose,
+    onNext: () => _toStep(1),
+  );
+
+  Widget _describeStep() => DescribeStep(
+    capture: widget.capture,
+    annotations: _annotations,
+    strings: s,
+    summary: widget.summary,
+    note: _note,
+    kind: _kind,
+    pointed: _pointed,
+    onKind: (kind) => setState(() => _kind = kind),
+    onClearPoint: () => setState(() => _pointed = null),
+    onBack: () => _toStep(0),
+    onSend: () {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _send();
+    },
+  );
 
   Widget _message({required Widget child, required String text}) => Center(
     child: Padding(
@@ -378,6 +382,14 @@ class _CaptureFlowState extends State<_CaptureFlow> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const Center(
+              child: CircleAvatar(
+                radius: 36,
+                backgroundColor: Color(0x268DB2EC),
+                child: Icon(Icons.check, size: 38, color: FlowColors.accent),
+              ),
+            ),
+            const SizedBox(height: 20),
             Text(
               s.linkReady,
               style: Theme.of(context).textTheme.titleLarge,

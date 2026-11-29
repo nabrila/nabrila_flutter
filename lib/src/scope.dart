@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
@@ -35,8 +36,10 @@ class NabrilaScope extends StatefulWidget {
   State<NabrilaScope> createState() => _NabrilaScopeState();
 }
 
-class _NabrilaScopeState extends State<NabrilaScope> {
+class _NabrilaScopeState extends State<NabrilaScope>
+    with WidgetsBindingObserver {
   final GlobalKey _boundaryKey = GlobalKey();
+  final FlowBack _back = FlowBack();
   ScreenCapture? _capture;
   Map<String, Object?> Function(ReportInput input)? _manifest;
   ReportSummary _summary = const ReportSummary();
@@ -49,6 +52,9 @@ class _NabrilaScopeState extends State<NabrilaScope> {
   @override
   void initState() {
     super.initState();
+    // Added before the app's own `WidgetsApp` (the scope wraps it), so the
+    // back button reaches the capture flow first.
+    WidgetsBinding.instance.addObserver(this);
     final runtime = NabrilaRuntime.current;
     runtime?.replay?.attach(() => _boundaryKey.currentContext);
     // Reports saved earlier (no network, app closed mid-send) go out now.
@@ -227,8 +233,28 @@ class _NabrilaScopeState extends State<NabrilaScope> {
     return locateElement(root, box, xNorm: spot.dx, yNorm: spot.dy);
   }
 
+  /// While the capture flow is open, back belongs to it: the app behind
+  /// must not pop a page the person cannot see.
+  @override
+  Future<bool> didPopRoute() async {
+    if (_capture == null) return false;
+    _back.press();
+    return true;
+  }
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) =>
+      _capture != null;
+
+  @override
+  void handleCommitBackGesture() {
+    if (_capture != null) _back.press();
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _back.dispose();
     _shake?.dispose();
     _lifecycle?.dispose();
     _capture?.dispose();
@@ -280,6 +306,7 @@ class _NabrilaScopeState extends State<NabrilaScope> {
                 replay: _replay,
                 locate: _locate,
                 summary: _summary,
+                back: _back,
               ),
             ),
         ],

@@ -66,6 +66,25 @@ class ReportSummary {
   final int? replaySeconds;
   final List<String> contextKeys;
 
+  /// What is sent at a glance, one short line each, shown above Send. The
+  /// full list is [lines].
+  List<(IconData, String)> glance(NabrilaStrings s) => [
+    (Icons.image_outlined, s.sendsScreenshot),
+    if (replaySeconds != null)
+      (
+        Icons.videocam_outlined,
+        s.sendsReplay.replaceAll('{n}', '$replaySeconds'),
+      ),
+    (
+      Icons.touch_app_outlined,
+      s.sendsEvents
+          .replaceAll('{taps}', '$taps')
+          .replaceAll('{screens}', '$screens')
+          .replaceAll('{requests}', '$requests'),
+    ),
+    (Icons.smartphone_outlined, s.sendsDevice),
+  ];
+
   /// One line per thing sent, in the tester's language.
   List<String> lines(NabrilaStrings s) => [
     s.includedScreenshot,

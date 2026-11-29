@@ -1,3 +1,21 @@
+## 0.3.6
+
+- The report screen comes in two steps. First the screenshot fills the
+  screen and the tester marks it: the controls float over it in one
+  capsule and fade while a finger is on the picture. Then they pick the
+  kind, write a note if they want and see, above Send, what the report
+  carries in short lines, with the full list a tap away.
+- The keyboard no longer traps the tester: "Done", a tap outside the field
+  or a drag of the page closes it, and it never shrinks the drawing.
+- Two fingers zoom and move the screenshot to mark small things; a pinch
+  never leaves a line, even when the second finger lands late.
+- Closing or going back with something marked or written asks first. The
+  system back button goes back a step instead of moving the app behind the
+  flow.
+- Thicker, smoother strokes with a white edge, readable on any screen.
+- The screens use Nabrila's colors: blue to act, orange only for the spot
+  that was pointed at.
+
 ## 0.3.5
 
 - Every report carries what recording the replay cost the phone that sent

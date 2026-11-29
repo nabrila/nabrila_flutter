@@ -74,6 +74,21 @@ class NabrilaStrings {
   String get includedContext => _t('includedContext');
   String get includedDevice => _t('includedDevice');
   String get includedEncrypted => _t('includedEncrypted');
+  String get next => _t('next');
+  String get back => _t('back');
+  String get done => _t('done');
+  String get zoomHint => _t('zoomHint');
+  String get seeDetails => _t('seeDetails');
+  String get editDrawing => _t('editDrawing');
+  String get sendsScreenshot => _t('sendsScreenshot');
+  String get sendsReplay => _t('sendsReplay');
+  String get sendsEvents => _t('sendsEvents');
+  String get sendsDevice => _t('sendsDevice');
+  String get sendsEncrypted => _t('sendsEncrypted');
+  String get discardTitle => _t('discardTitle');
+  String get discardBody => _t('discardBody');
+  String get keepEditing => _t('keepEditing');
+  String get discard => _t('discard');
 }
 
 const Map<String, Map<String, String>> _catalog = {
@@ -84,7 +99,7 @@ const Map<String, Map<String, String>> _catalog = {
 
 const Map<String, String> _en = {
   'reportBug': 'Report',
-  'notePlaceholder': 'What went wrong?',
+  'notePlaceholder': 'What went wrong? (optional)',
   'nativeWarning': 'Maps, web views and video players are native views: the screenshot marks them, and they can look blank or old. The system keyboard never shows.',
   'pen': 'Draw',
   'hide': 'Hide',
@@ -147,11 +162,26 @@ const Map<String, String> _en = {
   'includedDevice': 'App version, system, screen size and language.',
   'includedEncrypted':
       'Everything is encrypted on this phone before it leaves.',
+  'next': 'Next',
+  'back': 'Back',
+  'done': 'Done',
+  'zoomHint': 'Two fingers to zoom',
+  'seeDetails': 'See details',
+  'editDrawing': 'Edit the marks',
+  'sendsScreenshot': 'This screenshot, with your marks',
+  'sendsReplay': 'Video of the last {n} s, with text covered',
+  'sendsEvents': '{taps} taps, {screens} screens and {requests} server calls',
+  'sendsDevice': 'App version, system and language',
+  'sendsEncrypted': 'Encrypted on this phone before it leaves',
+  'discardTitle': 'Discard the report?',
+  'discardBody': 'What you drew and wrote will be lost.',
+  'keepEditing': 'Keep editing',
+  'discard': 'Discard',
 };
 
 const Map<String, String> _es = {
   'reportBug': 'Reportar',
-  'notePlaceholder': '¿Qué salió mal?',
+  'notePlaceholder': '¿Qué salió mal? (opcional)',
   'nativeWarning': 'Los mapas, las vistas web y los reproductores de video son vistas nativas: la captura las marca y pueden verse en blanco o viejas. El teclado del sistema nunca sale.',
   'pen': 'Dibujar',
   'hide': 'Tapar',
@@ -212,11 +242,27 @@ const Map<String, String> _es = {
   'includedContext': 'Datos de la app: {keys}.',
   'includedDevice': 'Versión de la app, sistema, tamaño de pantalla e idioma.',
   'includedEncrypted': 'Todo se cifra en este teléfono antes de salir.',
+  'next': 'Siguiente',
+  'back': 'Volver',
+  'done': 'Listo',
+  'zoomHint': 'Dos dedos para acercar',
+  'seeDetails': 'Ver detalle',
+  'editDrawing': 'Editar las marcas',
+  'sendsScreenshot': 'Esta captura, con tus marcas',
+  'sendsReplay': 'Video de los últimos {n} s, con el texto tapado',
+  'sendsEvents':
+      '{taps} toques, {screens} pantallas y {requests} llamadas al servidor',
+  'sendsDevice': 'Versión de la app, sistema e idioma',
+  'sendsEncrypted': 'Se cifra en este teléfono antes de salir',
+  'discardTitle': '¿Descartar el reporte?',
+  'discardBody': 'Se pierde lo que dibujaste y escribiste.',
+  'keepEditing': 'Seguir editando',
+  'discard': 'Descartar',
 };
 
 const Map<String, String> _pt = {
   'reportBug': 'Reportar',
-  'notePlaceholder': 'O que deu errado?',
+  'notePlaceholder': 'O que deu errado? (opcional)',
   'nativeWarning': 'Mapas, web views e players de vídeo são views nativas: a captura as marca e elas podem aparecer em branco ou antigas. O teclado do sistema nunca aparece.',
   'pen': 'Desenhar',
   'hide': 'Cobrir',
@@ -277,4 +323,20 @@ const Map<String, String> _pt = {
   'includedContext': 'Dados do app: {keys}.',
   'includedDevice': 'Versão do app, sistema, tamanho da tela e idioma.',
   'includedEncrypted': 'Tudo é criptografado neste celular antes de sair.',
+  'next': 'Avançar',
+  'back': 'Voltar',
+  'done': 'Pronto',
+  'zoomHint': 'Dois dedos para ampliar',
+  'seeDetails': 'Ver detalhes',
+  'editDrawing': 'Editar as marcas',
+  'sendsScreenshot': 'Esta captura, com suas marcas',
+  'sendsReplay': 'Vídeo dos últimos {n} s, com o texto coberto',
+  'sendsEvents':
+      '{taps} toques, {screens} telas e {requests} chamadas ao servidor',
+  'sendsDevice': 'Versão do app, sistema e idioma',
+  'sendsEncrypted': 'Criptografado neste celular antes de sair',
+  'discardTitle': 'Descartar o relatório?',
+  'discardBody': 'O que você desenhou e escreveu será perdido.',
+  'keepEditing': 'Continuar editando',
+  'discard': 'Descartar',
 };

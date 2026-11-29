@@ -24,37 +24,64 @@ class Block extends Annotation {
 }
 
 const Color _strokeColor = Color(0xFFE5484D);
+const Color _haloColor = Color(0xFFFFFFFF);
 const Color _blockColor = Color(0xFF000000);
 
 /// Stroke width as a fraction of the image width.
-const double _strokeWidthFraction = 0.008;
+const double _strokeWidthFraction = 0.011;
+
+/// The white edge around a stroke, as a fraction of its width on each side:
+/// red alone gets lost on a red or dark screen.
+const double _haloFraction = 0.35;
+
+/// A smooth line through [points] on a canvas of [size]: each corner of the
+/// finger's path becomes a curve through the middle of its two segments.
+Path strokePath(List<Offset> points, Size size) {
+  Offset at(Offset p) => Offset(p.dx * size.width, p.dy * size.height);
+  final path = Path();
+  final first = at(points.first);
+  path.moveTo(first.dx, first.dy);
+  if (points.length == 2) {
+    final end = at(points[1]);
+    return path..lineTo(end.dx, end.dy);
+  }
+  for (var i = 1; i < points.length - 1; i++) {
+    final corner = at(points[i]);
+    final mid = Offset.lerp(corner, at(points[i + 1]), 0.5)!;
+    path.quadraticBezierTo(corner.dx, corner.dy, mid.dx, mid.dy);
+  }
+  final last = at(points.last);
+  return path..lineTo(last.dx, last.dy);
+}
 
 /// Paints [annotations] over a canvas of [size].
 void paintAnnotations(Canvas canvas, Size size, List<Annotation> annotations) {
-  final stroke = Paint()
-    ..color = _strokeColor
+  final width = size.width * _strokeWidthFraction;
+  final halo = width * (1 + 2 * _haloFraction);
+  Paint line(Color color, double w) => Paint()
+    ..color = color
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round
-    ..strokeWidth = size.width * _strokeWidthFraction;
+    ..strokeWidth = w;
   final fill = Paint()..color = _blockColor;
   for (final note in annotations) {
     switch (note) {
+      case Stroke(:final points) when points.isEmpty:
+        continue;
+      case Stroke(:final points) when points.length == 1:
+        final center = Offset(
+          points.first.dx * size.width,
+          points.first.dy * size.height,
+        );
+        canvas
+          ..drawCircle(center, halo / 2, Paint()..color = _haloColor)
+          ..drawCircle(center, width / 2, Paint()..color = _strokeColor);
       case Stroke(:final points):
-        if (points.length == 1) {
-          canvas.drawCircle(
-            Offset(points.first.dx * size.width, points.first.dy * size.height),
-            stroke.strokeWidth / 2,
-            Paint()..color = _strokeColor,
-          );
-          continue;
-        }
-        final path = Path()
-          ..moveTo(points.first.dx * size.width, points.first.dy * size.height);
-        for (final p in points.skip(1)) {
-          path.lineTo(p.dx * size.width, p.dy * size.height);
-        }
-        canvas.drawPath(path, stroke);
+        final path = strokePath(points, size);
+        canvas
+          ..drawPath(path, line(_haloColor, halo))
+          ..drawPath(path, line(_strokeColor, width));
       case Block(:final rect):
         canvas.drawRect(
           Rect.fromLTRB(
