@@ -64,6 +64,14 @@ class Nabrila {
   /// A build with [enabled] false also deletes the reports an earlier build
   /// left on the phone, unsent: a release build never keeps a tester's
   /// report or its key.
+  ///
+  /// Flutter wants the binding and `runApp` in one zone, so an app that
+  /// needs its own binding or its own `runZonedGuarded` passes them here
+  /// instead of wrapping [app]: [binding] creates the binding (Sentry:
+  /// `binding: SentryWidgetsFlutterBinding.ensureInitialized`) and
+  /// [onError] gets every uncaught error of the zone. With either one set,
+  /// a build with [enabled] false runs [app] in a guarded zone of its own
+  /// the same way, so the app starts alike with and without the SDK.
   static void run({
     required String appKey,
     required bool enabled,
@@ -73,9 +81,11 @@ class Nabrila {
     Map<String, Object?> context = const {},
     bool shake = true,
     bool keepKeyOnDevice = false,
+    WidgetsBinding Function()? binding,
+    void Function(Object error, StackTrace stack)? onError,
   }) {
     if (!enabled) {
-      app();
+      _runWithoutSdk(app, binding, onError);
       unawaited(_discardQuietly());
       return;
     }
@@ -84,7 +94,7 @@ class Nabrila {
       debugPrint(
         'nabrila: the endpoint must use https:// ($endpoint); the SDK stays off.',
       );
-      app();
+      _runWithoutSdk(app, binding, onError);
       return;
     }
     final runtime = NabrilaRuntime(
@@ -100,7 +110,7 @@ class Nabrila {
     final outer = Zone.current;
     runZonedGuarded(
       () {
-        WidgetsFlutterBinding.ensureInitialized();
+        (binding ?? WidgetsFlutterBinding.ensureInitialized)();
         _installErrorHooks();
         app();
         // An app that sets its own handlers inside `app` (or in its first
@@ -110,6 +120,10 @@ class Nabrila {
       },
       (error, stack) {
         NabrilaRuntime.current?.recordLog('error', '$error', '$stack');
+        if (onError != null) {
+          onError(error, stack);
+          return;
+        }
         // Without the SDK the error would reach the zone around `run`.
         if (!identical(outer, Zone.root)) {
           outer.handleUncaughtError(error, stack);
@@ -125,6 +139,22 @@ class Nabrila {
         },
       ),
     );
+  }
+
+  /// [app] as the app would start without the SDK: in the zone of `run`,
+  /// or in a guarded zone of its own when it asked for [onError].
+  static void _runWithoutSdk(
+    void Function() app,
+    WidgetsBinding Function()? binding,
+    void Function(Object error, StackTrace stack)? onError,
+  ) {
+    void start() {
+      binding?.call();
+      app();
+    }
+
+    if (onError == null) return start();
+    runZonedGuarded(start, onError);
   }
 
   static WidgetsBinding? _watched;

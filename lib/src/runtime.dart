@@ -149,6 +149,7 @@ class NabrilaRuntime {
     activeRoute = null;
     replay?.clear();
     _console.reset();
+    _prints.reset();
   }
 
   /// Null coordinates for a tap inside a `NabrilaMask`.
@@ -188,7 +189,7 @@ class NabrilaRuntime {
         RecordedEvent.log(
           at: now(),
           level: level,
-          message: redactText(clip(message, 4000)),
+          message: redactText(clip(message, maxLogMessage)),
           stackTrace: stackTrace == null
               ? null
               : redactText(clip(stackTrace, 16000)),
@@ -196,12 +197,16 @@ class NabrilaRuntime {
       );
 
   final ConsoleFilter _console = ConsoleFilter();
+  final PrintJoiner _prints = PrintJoiner();
 
-  /// A line the app printed. The console dump of a Flutter error is left
-  /// out: the error itself is already kept, and its dozens of lines would
-  /// push the earlier events out of the buffer.
+  /// A line the app printed. The lines of one multi-line output become a
+  /// single event (see [PrintJoiner]). The console dump of a Flutter error
+  /// is left out: the error itself is already kept, and its dozens of lines
+  /// would push the earlier events out of the buffer.
   void recordPrint(String line) {
-    if (_console.keep(line)) recordLog('info', line);
+    final at = now();
+    if (!_console.keep(line)) return _prints.skip(at);
+    _prints.add(buffer, at, redactText(clip(line, maxLogMessage)));
   }
 
   /// Method, sanitized URL, status, duration and sizes. Headers and body

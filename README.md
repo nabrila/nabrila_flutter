@@ -56,6 +56,21 @@ Add `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)` and every report says
 which commit the build came from, so your coding agent can see
 [what changed since](https://nabrila.com/docs/coding-agents).
 
+Does your app already create its own binding or wrap itself in
+`runZonedGuarded` (Sentry, Crashlytics)? Hand both to `Nabrila.run` instead,
+so the binding and `runApp` share one zone and Flutter raises no
+`Zone mismatch`:
+
+```dart
+Nabrila.run(
+  appKey: 'nbr_...',
+  enabled: const bool.fromEnvironment('NABRILA_ENABLED'),
+  binding: SentryWidgetsFlutterBinding.ensureInitialized,
+  onError: (error, stack) => reportError(error, stack),
+  app: () => runApp(const NabrilaScope(child: MyApp())),
+);
+```
+
 ## Record more
 
 Route changes, with `MaterialApp` or `go_router` (shell routes included):
@@ -106,8 +121,8 @@ data, or an idea) and the element the tester pointed at, with its file and
 line in debug builds.
 
 The last 150 events: route changes, taps with what was touched, `print` and
-`debugPrint` output, Flutter and platform errors, and HTTP calls (method, URL,
-status, duration and size). Also your app name and version, OS, screen size,
+`debugPrint` output (a multi-line print is one event), Flutter and platform
+errors, and HTTP calls (method, URL, status, duration and size). Also your app name and version, OS, screen size,
 text scale and locale. Before sending, the tester sees everything the report
 carries.
 

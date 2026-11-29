@@ -1,3 +1,20 @@
+## 0.3.3
+
+- `Nabrila.run(binding:, onError:)` for apps with their own binding or their
+  own `runZonedGuarded` (Sentry, Crashlytics). The binding is created inside
+  the SDK's zone and `onError` gets every uncaught error of that zone, so the
+  binding and `runApp` share one zone and Flutter no longer reports
+  `Zone mismatch`. With `enabled: false` the app runs in a guarded zone of its
+  own with the same `binding` and `onError`, so it starts alike either way.
+- Accepts `material_ui` 1.5.0 or newer (it asked for 1.11.0), so an app that
+  pins an older `material_ui` can install the current SDK.
+- A multi-line `print` or `debugPrint` (a JSON body, a Crashlytics block, a
+  logger that prints a response line by line) is now one console event
+  instead of one event per line, so it no longer fills
+  the console and pushes earlier events out of the last 150. Lines printed in
+  the same run, or less than 2 ms apart, are joined up to the 4000-character
+  limit of a log event; each line is still redacted on its own.
+
 ## 0.3.2
 
 - A key upload the server answers with 404 or 400 is now a final refusal like 403, so the phone no longer retries it for 7 days.

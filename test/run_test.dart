@@ -50,8 +50,11 @@ void main() {
     );
     final runtime = NabrilaRuntime.current!;
     final logs = runtime.buffer.toJson();
-    expect(logs.map((e) => e['message']), contains('hello from the app'));
-    expect(logs.map((e) => e['message']), contains('hello from debugPrint'));
+    // Printed in the same run, the two lines are one console event.
+    expect(
+      logs.map((e) => e['message']),
+      contains('hello from the app\nhello from debugPrint'),
+    );
 
     FlutterError.onError!(FlutterErrorDetails(exception: Exception('boom')));
     expect(seenByFlutter.single, contains('boom'));
@@ -88,6 +91,77 @@ void main() {
       (e) => e['level'] == 'error',
     );
     expect(errors.single['message'], contains('boot'));
+  });
+
+  testWidgets('binding and app share the SDK zone; onError gets errors once', (
+    tester,
+  ) async {
+    final originalFlutter = FlutterError.onError;
+    final originalPlatform = PlatformDispatcher.instance.onError;
+    addTearDown(() {
+      FlutterError.onError = originalFlutter;
+      PlatformDispatcher.instance.onError = originalPlatform;
+    });
+    Zone? bindingZone;
+    Zone? appZone;
+    final caughtOutside = <Object>[];
+    final caught = <Object>[];
+    runZonedGuarded(
+      () => Nabrila.run(
+        appKey: 'nbr_x',
+        enabled: true,
+        binding: () {
+          bindingZone = Zone.current;
+          return WidgetsFlutterBinding.ensureInitialized();
+        },
+        onError: (error, _) => caught.add(error),
+        app: () {
+          appZone = Zone.current;
+          unawaited(Future<void>.error(StateError('boot')));
+        },
+      ),
+      (error, _) => caughtOutside.add(error),
+    );
+    await tester.pump();
+    expect(bindingZone, isNotNull);
+    expect(identical(bindingZone, appZone), isTrue);
+    expect(caught.single, isA<StateError>());
+    expect(caughtOutside, isEmpty, reason: 'onError replaces the outer zone');
+    final errors = NabrilaRuntime.current!.buffer.toJson().where(
+      (e) => e['level'] == 'error',
+    );
+    expect(errors.single['message'], contains('boot'));
+  });
+
+  testWidgets('disabled with binding and onError starts the app alike', (
+    tester,
+  ) async {
+    final steps = <String>[];
+    final caught = <Object>[];
+    Zone? bindingZone;
+    Zone? appZone;
+    final outer = Zone.current;
+    Nabrila.run(
+      appKey: 'nbr_x',
+      enabled: false,
+      binding: () {
+        steps.add('binding');
+        bindingZone = Zone.current;
+        return WidgetsFlutterBinding.ensureInitialized();
+      },
+      onError: (error, _) => caught.add(error),
+      app: () {
+        steps.add('app');
+        appZone = Zone.current;
+        unawaited(Future<void>.error(StateError('boot')));
+      },
+    );
+    await tester.pump();
+    expect(steps, ['binding', 'app']);
+    expect(identical(bindingZone, appZone), isTrue);
+    expect(identical(appZone, outer), isFalse, reason: 'a guarded zone');
+    expect(caught.single, isA<StateError>());
+    expect(Nabrila.isEnabled, isFalse);
   });
 
   testWidgets('an app that sets FlutterError.onError is chained (CL-23)', (

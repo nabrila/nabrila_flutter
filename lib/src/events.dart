@@ -1,10 +1,18 @@
 /// Event kinds of `ReportManifestV1` (architecture.md, section 3.4).
 library;
 
+import 'dart:async';
+
 /// Ring buffer capacity: the viewer keeps the last 150 events too.
 const int maxEvents = 150;
 
-const int _maxLogMessage = 4000;
+/// Longest log message kept; a joined multi-line print stops growing here.
+const int maxLogMessage = 4000;
+
+/// Lines printed closer than this to the previous one belong to the same
+/// output: `debugPrint` splits a text by `\n` and prints its lines one
+/// after another in the same loop.
+const Duration printJoinWindow = Duration(milliseconds: 2);
 const int _maxStackTrace = 16000;
 const int _maxRoute = 300;
 const int _maxUrl = 2000;
@@ -63,7 +71,7 @@ class RecordedEvent {
     String? stackTrace,
   }) => RecordedEvent._(at, 'log', {
     'level': level,
-    'message': clip(message, _maxLogMessage),
+    'message': clip(message, maxLogMessage),
     if (stackTrace != null) 'stackTrace': clip(stackTrace, _maxStackTrace),
   });
 
@@ -108,6 +116,19 @@ class EventBuffer {
 
   int get length => _events.length;
 
+  /// The newest event, or null while empty.
+  RecordedEvent? get last => _events.isEmpty ? null : _events.last;
+
+  /// Puts [event] in place of the newest one. Events are never changed in
+  /// place, so a snapshot already taken keeps what it had.
+  void replaceLast(RecordedEvent event) {
+    if (_events.isEmpty) {
+      add(event);
+    } else {
+      _events[_events.length - 1] = event;
+    }
+  }
+
   void add(RecordedEvent event) {
     _events.add(event);
     if (_events.length > capacity) {
@@ -127,5 +148,69 @@ class EventBuffer {
     if (_events.isEmpty) return const [];
     final origin = _events.first.at;
     return [for (final e in _events) e.toJson(origin)];
+  }
+}
+
+/// Joins the lines of one multi-line print (a JSON body, a Crashlytics
+/// block) into a single `info` log event instead of one event per line.
+///
+/// A line joins the open event when it comes in the same synchronous run
+/// as the previous line (`debugPrint` prints all the lines of a text in
+/// one loop) or within [window] of it, nothing else was recorded in
+/// between and the joined message stays within [maxLogMessage]. The time
+/// alone is not enough: the first print after a cold start can take a few
+/// milliseconds per line. Lines must already be redacted.
+class PrintJoiner {
+  PrintJoiner({this.window = printJoinWindow});
+
+  final Duration window;
+  RecordedEvent? _open;
+  DateTime? _lastAt;
+  bool _sameRun = false;
+
+  /// Records [line], printed [at], into [buffer].
+  void add(EventBuffer buffer, DateTime at, String line) {
+    final open = _open;
+    final together = _together(at);
+    if (open != null && together && identical(buffer.last, open)) {
+      final message = open.fields['message']! as String;
+      if (message.length + 1 + line.length <= maxLogMessage) {
+        final joined = RecordedEvent.log(
+          at: open.at,
+          level: 'info',
+          message: '$message\n$line',
+        );
+        buffer.replaceLast(joined);
+        _open = joined;
+        return;
+      }
+    }
+    final event = RecordedEvent.log(at: at, level: 'info', message: line);
+    buffer.add(event);
+    _open = event;
+  }
+
+  /// A line printed [at] that was not kept (part of a Flutter error dump):
+  /// it does not break the output it sits in.
+  void skip(DateTime at) => _together(at);
+
+  void reset() {
+    _open = null;
+    _lastAt = null;
+    _sameRun = false;
+  }
+
+  /// Whether a line printed [at] continues the previous one. Marks the
+  /// current synchronous run as printing until its microtasks run.
+  bool _together(DateTime at) {
+    final previous = _lastAt;
+    final together =
+        _sameRun || (previous != null && at.difference(previous) <= window);
+    _lastAt = at;
+    if (!_sameRun) {
+      _sameRun = true;
+      scheduleMicrotask(() => _sameRun = false);
+    }
+    return together;
   }
 }
