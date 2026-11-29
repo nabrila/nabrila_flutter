@@ -145,6 +145,7 @@ class _NabrilaScopeState extends State<NabrilaScope> {
               frames: recorder.frames,
               origin: frozen.origin ?? capturedAt,
               quality: recorder.options.videoQuality,
+              cost: recorder.stats.toJson(),
             );
       // The video is built while the person writes the note.
       if (replay != null) unawaited(replay.video());

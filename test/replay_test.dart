@@ -214,6 +214,7 @@ void main() {
         frames: [jpeg(-3000, 1), jpeg(-1800, 2), jpeg(-400, 3)],
         origin: origin,
         codec: codec,
+        cost: {'frames': 3, 'failures': 0},
       ),
     );
 
@@ -227,6 +228,20 @@ void main() {
     expect(meta.map((m) => m['tMs']), [-3000, -1800, -400]);
     expect(meta.map((m) => m['vMs']), [0, 1200, 2600]);
     expect(opened.png!.sublist(10), [9, 9, 9]);
+    // What recording cost the phone travels with the replay.
+    expect(replay['cost'], {'frames': 3, 'failures': 0});
+  });
+
+  test('the cost of recording is measured over the last frames only', () {
+    final stats = ReplayStats();
+    for (var i = 1; i <= ReplayStats.window + 10; i++) {
+      stats.record(syncMicros: i, totalMicros: i * 10, bytes: i * 100);
+    }
+    final json = stats.toJson();
+    expect(json['frames'], ReplayStats.window);
+    final sync = json['syncMicros']! as Map<String, int>;
+    expect(sync['max'], ReplayStats.window + 10);
+    expect(stats.syncMicros.first, 11, reason: 'the oldest ones went first');
   });
 
   testWidgets('a tap keeps a frame even when the screen did not change', (

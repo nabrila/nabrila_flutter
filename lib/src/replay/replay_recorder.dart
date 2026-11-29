@@ -33,8 +33,12 @@ class ReplayFrame {
   final String format;
 }
 
-/// What the recorder did, for benchmarks and tests.
+/// What the recorder did and what it cost the phone. A summary goes with
+/// every report (`replay.cost`), so the team sees how the replay behaves on
+/// the phone that sent it. Only the last [window] frames are measured.
 class ReplayStats {
+  static const int window = 600;
+
   /// Time spent on the UI thread per frame: the mask scan and the `toImage`
   /// call. This is the part that can make the app stutter.
   final List<int> syncMicros = [];
@@ -52,6 +56,21 @@ class ReplayStats {
   int skippedSame = 0;
   int skippedFrozen = 0;
   int failures = 0;
+
+  void record({
+    required int syncMicros,
+    required int totalMicros,
+    required int bytes,
+  }) {
+    for (final (list, value) in [
+      (this.syncMicros, syncMicros),
+      (this.totalMicros, totalMicros),
+      (this.bytes, bytes),
+    ]) {
+      if (list.length >= window) list.removeAt(0);
+      list.add(value);
+    }
+  }
 
   Map<String, Object?> toJson() => {
     'frames': bytes.length,
@@ -347,9 +366,11 @@ class ReplayRecorder with WidgetsBindingObserver {
         return;
       }
       total.stop();
-      stats.syncMicros.add(sync.elapsedMicroseconds);
-      stats.totalMicros.add(total.elapsedMicroseconds);
-      stats.bytes.add(bytes.length);
+      stats.record(
+        syncMicros: sync.elapsedMicroseconds,
+        totalMicros: total.elapsedMicroseconds,
+        bytes: bytes.length,
+      );
       if (format == 'png') stats.png++;
       // Spaced from the check that asked for it, not from the capture a few
       // milliseconds later: else every frame slips one check (1.1 s, not 1).
@@ -408,11 +429,16 @@ class ReplayTake {
     required this.frames,
     required this.origin,
     this.quality = 0.5,
+    this.cost,
     this._codec = const ReplayCodec(),
   });
 
   final List<ReplayFrame> frames;
   final DateTime origin;
+
+  /// What recording cost the phone ([ReplayStats.toJson]), sent with the
+  /// report so the team sees it.
+  final Map<String, Object?>? cost;
 
   /// Video quality, above 0 up to 1.
   final double quality;

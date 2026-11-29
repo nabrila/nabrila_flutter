@@ -179,6 +179,7 @@ Future<({List<Uint8List> blobs, Map<String, Object?> meta})?> _packReplay(
           for (var i = 0; i < video.frames.length; i++)
             {'tMs': at(video.frames[i]), 'vMs': video.times[i]},
         ],
+        'cost': ?replay.cost,
       },
     );
   }
@@ -198,6 +199,7 @@ Future<({List<Uint8List> blobs, Map<String, Object?> meta})?> _packReplay(
             'height': f.height,
           },
       ],
+      'cost': ?replay.cost,
     },
   );
 }

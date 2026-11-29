@@ -1,3 +1,13 @@
+## 0.3.5
+
+- Every report carries what recording the replay cost the phone that sent
+  it (`replay.cost`): how long the screen was held per frame, how long each
+  frame took to be stored and its size, over the last 600 frames. The viewer
+  shows it under Environment, so the team sees how the replay behaves on
+  real phones. It travels encrypted inside the report, like everything else.
+- The recorder's measures keep the last 600 frames only, instead of growing
+  for as long as the app runs.
+
 ## 0.3.4
 
 - The replay keeps the screen a person pressed: a tap takes a frame right
