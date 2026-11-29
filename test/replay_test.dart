@@ -229,6 +229,120 @@ void main() {
     expect(opened.png!.sublist(10), [9, 9, 9]);
   });
 
+  testWidgets('a tap keeps a frame even when the screen did not change', (
+    tester,
+  ) async {
+    final boundary = GlobalKey();
+    await _pushTop(tester, boundary);
+    final recorder = ReplayRecorder();
+
+    await tester.runAsync(() async {
+      await recorder.debugCaptureNow(() => boundary.currentContext);
+      // The same screen again is dropped: it would only repeat a picture.
+      await recorder.debugCaptureNow(() => boundary.currentContext);
+    });
+    expect(recorder.frames, hasLength(1));
+
+    await tester.runAsync(
+      () => recorder.debugCaptureNow(() => boundary.currentContext, keep: true),
+    );
+    expect(recorder.frames, hasLength(2));
+    expect(
+      identical(recorder.frames.first.bytes, recorder.frames.last.bytes),
+      isTrue,
+      reason: 'the kept copy shares the bytes it repeats',
+    );
+  });
+
+  testWidgets('frames come closer together right after a person acts', (
+    tester,
+  ) async {
+    var now = DateTime(2026);
+    final boundary = GlobalKey();
+    await _pushTop(tester, boundary);
+    final recorder = ReplayRecorder(clock: () => now);
+    await tester.runAsync(
+      () => recorder.debugCaptureNow(() => boundary.currentContext),
+    );
+
+    expect(recorder.debugWaitAt(now), const Duration(seconds: 1));
+    recorder.interaction();
+    expect(recorder.debugWaitAt(now), burstInterval);
+    now = now.add(burstLength);
+    expect(recorder.debugWaitAt(now), const Duration(seconds: 1));
+
+    // An app that asks for fewer frames keeps its interval in a burst too.
+    final sparse = ReplayRecorder(
+      options: const NabrilaReplay(frameInterval: Duration(milliseconds: 300)),
+      clock: () => now,
+    );
+    await tester.runAsync(
+      () => sparse.debugCaptureNow(() => boundary.currentContext),
+    );
+    sparse.interaction();
+    expect(sparse.debugWaitAt(now), const Duration(milliseconds: 300));
+  });
+
+  testWidgets('a tap asks for a frame right away', (tester) async {
+    var now = DateTime(2026);
+    final boundary = GlobalKey();
+    await _pushTop(tester, boundary);
+    final recorder = ReplayRecorder(clock: () => now);
+    await tester.runAsync(
+      () => recorder.debugCaptureNow(() => boundary.currentContext),
+    );
+
+    // Long before the next frame would be due, and nothing changed.
+    now = now.add(const Duration(milliseconds: 150));
+    recorder.interaction(tap: true);
+    // The frame is copied after the next paint and encoded off the clock.
+    for (var i = 0; i < 5 && recorder.frames.length < 2; i++) {
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+    }
+    expect(recorder.frames, hasLength(2));
+    expect(
+      recorder.frames.last.at.difference(recorder.frames.first.at),
+      const Duration(milliseconds: 150),
+    );
+  });
+
+  testWidgets('frames are spaced from the check that asked for them', (
+    tester,
+  ) async {
+    var now = DateTime(2026);
+    final boundary = GlobalKey();
+    await _pushTop(tester, boundary);
+    final recorder = ReplayRecorder(clock: () => now);
+    await tester.runAsync(
+      () => recorder.debugCaptureNow(() => boundary.currentContext),
+    );
+    Future<void> settle(int frames) async {
+      for (var i = 0; i < 5 && recorder.frames.length < frames; i++) {
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
+    }
+
+    final asked = now.add(const Duration(milliseconds: 150));
+    now = asked;
+    recorder.interaction(tap: true);
+    // The capture runs a little after the check that asked for it.
+    now = asked.add(const Duration(milliseconds: 20));
+    await settle(2);
+    expect(recorder.frames, hasLength(2));
+
+    // A gap after the check, not after the capture: the next tap is on time.
+    now = asked.add(minFrameGap);
+    recorder.interaction(tap: true);
+    await settle(3);
+    expect(recorder.frames, hasLength(3));
+  });
+
   test('idle pauses are shortened in the video, not in the report', () {
     final t0 = DateTime(2026);
     ReplayFrame at(int ms) => ReplayFrame(

@@ -77,12 +77,30 @@ class ReplayStats {
   }
 }
 
+/// While a person acts (a tap or a screen change), frames come this often
+/// for [burstLength], so the screens and states in between are kept.
+const Duration burstInterval = Duration(milliseconds: 400);
+
+/// How long frames stay [burstInterval] apart after a tap or screen change.
+const Duration burstLength = Duration(seconds: 2);
+
+/// Shortest time between two frames, even for the one a tap asks for.
+const Duration minFrameGap = Duration(milliseconds: 100);
+
+/// How often the recorder checks whether a frame is due. Short, so a frame
+/// comes when it is due and not up to a whole check later.
+const Duration tickInterval = Duration(milliseconds: 100);
+
 /// Keeps the last moments of the app as small masked JPEGs, in memory.
 ///
 /// It copies what Flutter itself painted (`RenderRepaintBoundary.toImage`),
 /// so the phone asks for no permission and nothing outside the app is seen.
 /// A picture is taken only when a frame was painted since the last one, at
-/// most once per [interval]; an idle app costs nothing. Masks are painted on
+/// most once per [interval]; an idle app costs nothing. A tap also takes one
+/// right away, kept even when it looks like the last one: the video then
+/// shows what was pressed at the moment it was pressed, and a pause before a
+/// tap ends there instead of rushing into it. For [burstLength] after a tap
+/// or a screen change, frames come every [burstInterval]. Masks are painted on
 /// the copy, never on screen. Frames never touch the disk or the network
 /// until the person sends a report.
 class ReplayRecorder with WidgetsBindingObserver {
@@ -109,7 +127,10 @@ class ReplayRecorder with WidgetsBindingObserver {
   bool _busy = false;
   bool _dirty = true;
   bool _ownFrame = false;
+  bool _anchor = false;
   DateTime? _last;
+  DateTime? _askedAt;
+  DateTime? _burstUntil;
 
   /// Frames kept right now, oldest first.
   List<ReplayFrame> get frames => List.unmodifiable(_frames);
@@ -130,10 +151,7 @@ class ReplayRecorder with WidgetsBindingObserver {
       _codec.supported().then((ok) {
         if (!_running || _timer != null) return;
         if (!ok) return detach();
-        _timer = Timer.periodic(
-          const Duration(milliseconds: 250),
-          (_) => _tick(),
-        );
+        _timer = Timer.periodic(tickInterval, (_) => _tick());
       }),
     );
   }
@@ -169,35 +187,71 @@ class ReplayRecorder with WidgetsBindingObserver {
     if (!_ownFrame) _dirty = true;
   }
 
+  /// A tap ([tap] true) or a screen change. Frames come every
+  /// [burstInterval] for [burstLength]; a tap also takes one right away.
+  void interaction({bool tap = false}) {
+    if (!_running) return;
+    _burstUntil = _clock().add(burstLength);
+    if (!tap) return;
+    _anchor = true;
+    _tick();
+  }
+
+  /// How long to wait after the last frame before taking the next one.
+  Duration _wait(DateTime now) {
+    if (_anchor) return minFrameGap;
+    final until = _burstUntil;
+    if (until != null && now.isBefore(until)) {
+      return burstInterval < options.frameInterval
+          ? burstInterval
+          : options.frameInterval;
+    }
+    return options.frameInterval;
+  }
+
   void _tick() {
-    if (!_running || _paused || _busy || !_dirty || !_foreground) return;
+    if (!_running || _paused || _busy || !_foreground) return;
+    if (!_dirty && !_anchor) return;
     final now = _clock();
     final last = _last;
-    if (last != null && now.difference(last) < options.frameInterval) return;
+    if (last != null && now.difference(last) < _wait(now)) return;
+    final keep = _anchor;
+    _askedAt = now;
     _busy = true;
     _dirty = false;
+    _anchor = false;
     _ownFrame = true;
     // Captured right after a frame is painted, when the tree is clean.
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _ownFrame = false;
-      unawaited(_capture() ?? Future<void>.value());
+      unawaited(_capture(keep: keep) ?? Future<void>.value());
     });
     SchedulerBinding.instance.ensureVisualUpdate();
   }
 
   /// Takes one frame right now, as the timer would. Tests only.
   @visibleForTesting
-  Future<void> debugCaptureNow(BuildContext? Function() boundary) async {
+  Future<void> debugCaptureNow(
+    BuildContext? Function() boundary, {
+    bool keep = false,
+  }) async {
     _boundary = boundary;
     _running = true;
     _busy = true;
-    await _capture();
+    _askedAt = null;
+    await _capture(keep: keep);
   }
+
+  /// How long the recorder would wait after the last frame at [now]. Tests
+  /// only.
+  @visibleForTesting
+  Duration debugWaitAt(DateTime now) => _wait(now);
 
   /// Must not be async: the mask scan and `toImage` have to see the same
   /// frame, with no gap between them. Returns the rest of the work, or null
-  /// when no frame was taken.
-  Future<void>? _capture() {
+  /// when no frame was taken. With [keep] the frame stays even when it looks
+  /// like the last one (a tap marks the moment).
+  Future<void>? _capture({bool keep = false}) {
     final context = _boundary?.call();
     final box = context?.findRenderObject();
     // The app may have left the foreground since the frame was scheduled:
@@ -228,6 +282,7 @@ class ReplayRecorder with WidgetsBindingObserver {
       if (scan.frozen) {
         stats.skippedFrozen++;
         _dirty = true;
+        _anchor = _anchor || keep;
         _busy = false;
         return null;
       }
@@ -244,7 +299,16 @@ class ReplayRecorder with WidgetsBindingObserver {
       return null;
     }
     sync.stop();
-    return _finish(pending, scan.shapes, scan.native, ratio, at, sync, total);
+    return _finish(
+      pending,
+      scan.shapes,
+      scan.native,
+      ratio,
+      at,
+      sync,
+      total,
+      keep: keep,
+    );
   }
 
   Future<void> _finish(
@@ -254,8 +318,9 @@ class ReplayRecorder with WidgetsBindingObserver {
     double ratio,
     DateTime at,
     Stopwatch sync,
-    Stopwatch total,
-  ) async {
+    Stopwatch total, {
+    bool keep = false,
+  }) async {
     try {
       final raw = await pending;
       final width = raw.width;
@@ -286,15 +351,19 @@ class ReplayRecorder with WidgetsBindingObserver {
       stats.totalMicros.add(total.elapsedMicroseconds);
       stats.bytes.add(bytes.length);
       if (format == 'png') stats.png++;
-      _last = at;
-      if (_frames.isNotEmpty && listEquals(_frames.last.bytes, bytes)) {
+      // Spaced from the check that asked for it, not from the capture a few
+      // milliseconds later: else every frame slips one check (1.1 s, not 1).
+      _last = _askedAt ?? at;
+      final same = _frames.isNotEmpty && listEquals(_frames.last.bytes, bytes);
+      if (same && !keep) {
         stats.skippedSame++;
         return;
       }
       _frames.addLast(
         ReplayFrame(
           at: at,
-          bytes: bytes,
+          // A kept copy shares the bytes of the frame it repeats.
+          bytes: same ? _frames.last.bytes : bytes,
           width: width,
           height: height,
           format: format,

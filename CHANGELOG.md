@@ -1,3 +1,16 @@
+## 0.3.4
+
+- The replay keeps the screen a person pressed: a tap takes a frame right
+  away, kept even when nothing changed since the last one, so the video shows
+  what was pressed at the moment it was pressed and a long pause before a tap
+  ends there instead of rushing into it.
+- For 2 seconds after a tap or a screen change, frames come every 0.4 seconds
+  (or at `frameInterval`, if the app set it shorter), so quick taps and the
+  screens between them are no longer lost. An idle app still costs nothing.
+- Frames come on time: the recorder checks every 0.1 seconds instead of every
+  0.25, and spaces each frame from the check that asked for it, so "one per
+  second" is one per second, not one every 1.25.
+
 ## 0.3.3
 
 - `Nabrila.run(binding:, onError:)` for apps with their own binding or their

@@ -157,14 +157,18 @@ class NabrilaRuntime {
     required double? xNorm,
     required double? yNorm,
     required String? targetHint,
-  }) => buffer.add(
-    RecordedEvent.tap(
-      at: now(),
-      xNorm: xNorm,
-      yNorm: yNorm,
-      targetHint: targetHint,
-    ),
-  );
+  }) {
+    buffer.add(
+      RecordedEvent.tap(
+        at: now(),
+        xNorm: xNorm,
+        yNorm: yNorm,
+        targetHint: targetHint,
+      ),
+    );
+    // The replay keeps the screen as it was pressed.
+    replay?.interaction(tap: true);
+  }
 
   void recordNavigation({
     required String action,
@@ -173,6 +177,7 @@ class NabrilaRuntime {
   }) {
     final to = routeName(toRoute);
     activeRoute = to;
+    replay?.interaction();
     buffer.add(
       RecordedEvent.navigation(
         at: now(),
