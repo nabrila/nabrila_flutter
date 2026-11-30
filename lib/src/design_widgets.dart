@@ -45,6 +45,11 @@ bool isMaterialPlumbing(Widget widget) =>
     widget is material.Material ||
     widget is bundled.Material;
 
+/// An `InkWell` or `InkResponse`: the tap area of most hand-made buttons,
+/// named by the text inside it.
+bool isInkResponse(Widget widget) =>
+    widget is material.InkResponse || widget is bundled.InkResponse;
+
 /// Material widgets a person taps, as named in a tap's hint.
 bool isMaterialTapTarget(Widget widget) =>
     widget is material.ButtonStyleButton ||

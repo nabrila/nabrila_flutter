@@ -120,6 +120,8 @@ void main() {
     expect(manifest['capturedAt'], '2026-11-26T12:00:00.000Z');
     expect((manifest['note'] as String).length, 1000);
     expect((manifest['app'] as Map)['sdkVersion'], sdkVersion);
+    // `flutter test` stamps the version too, as every `flutter` build does.
+    expect((manifest['app'] as Map)['flutterVersion'], matches(r'^\d+\.\d+'));
     expect((manifest['app'] as Map)['activeRoute'], '/home');
     expect(manifest['events'], isEmpty);
   });

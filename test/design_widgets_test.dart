@@ -17,6 +17,7 @@ typedef _Library = ({
   Widget Function(Widget icon) iconButton,
   Widget Function(String title) listTile,
   Widget Function() textField,
+  Widget Function(Widget icon, String label) shortcut,
   Widget Function(List<Widget> children) app,
 });
 
@@ -27,6 +28,19 @@ final _material = (
   listTile: (String title) =>
       material.ListTile(onTap: () {}, title: material.Text(title)),
   textField: () => const material.TextField(),
+  shortcut: (Widget icon, String label) => material.InkWell(
+    onTap: () {},
+    child: material.Padding(
+      padding: const EdgeInsets.all(4),
+      child: material.Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          material.SizedBox(width: 48, height: 48, child: icon),
+          material.Text(label),
+        ],
+      ),
+    ),
+  ),
   app: (List<Widget> children) => material.MaterialApp(
     home: material.Scaffold(body: material.Column(children: children)),
   ),
@@ -38,6 +52,19 @@ final _bundled = (
   listTile: (String title) =>
       bundled.ListTile(onTap: () {}, title: bundled.Text(title)),
   textField: () => const bundled.TextField(),
+  shortcut: (Widget icon, String label) => bundled.InkWell(
+    onTap: () {},
+    child: bundled.Padding(
+      padding: const EdgeInsets.all(4),
+      child: bundled.Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          bundled.SizedBox(width: 48, height: 48, child: icon),
+          bundled.Text(label),
+        ],
+      ),
+    ),
+  ),
   app: (List<Widget> children) => bundled.MaterialApp(
     home: bundled.Scaffold(body: bundled.Column(children: children)),
   ),
@@ -113,17 +140,20 @@ void main() {
             library.iconButton(const material.Icon(material.Icons.add)),
             library.listTile('Orders'),
             library.textField(),
+            library.shortcut(const material.Icon(material.Icons.send), 'Send'),
           ]),
         ),
       );
       await tester.tap(find.byIcon(material.Icons.add));
       await tester.tap(find.text('Orders'));
       await tester.tap(find.byType(material.EditableText));
+      // A hand-made button: an icon over its label, in an InkWell.
+      await tester.tap(find.byIcon(material.Icons.send));
       final hints = [
         for (final event in runtime.buffer.toJson())
           if (event['kind'] == 'tap') event['targetHint'],
       ];
-      expect(hints, ['IconButton', 'Orders', 'TextField']);
+      expect(hints, ['IconButton', 'Orders', 'TextField', 'Send']);
       runtime.delivery.dispose();
     });
   }

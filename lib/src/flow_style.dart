@@ -45,11 +45,18 @@ ThemeData flowTheme() {
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: FlowColors.night900,
+    // A picked chip is filled with the action blue and carries a check, so
+    // the choice reads at a glance.
     chipTheme: const ChipThemeData(
       shape: StadiumBorder(),
       side: BorderSide(color: FlowColors.night500),
-      selectedColor: FlowColors.night700,
-      showCheckmark: false,
+      selectedColor: FlowColors.accent,
+      secondaryLabelStyle: TextStyle(
+        color: FlowColors.ink,
+        fontWeight: FontWeight.w600,
+      ),
+      checkmarkColor: FlowColors.ink,
+      showCheckmark: true,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(

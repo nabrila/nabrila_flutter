@@ -52,8 +52,15 @@ public class NabrilaPlugin: NSObject, FlutterPlugin {
         return reply(false)
       }
       DispatchQueue.main.async {
-        UIPasteboard.general.setItems(
-          [["public.utf8-plain-text": text]], options: [.localOnly: true])
+        #if targetEnvironment(simulator)
+          // `.localOnly` also stops the Simulator from handing the copy to the
+          // Mac's clipboard, so the developer could not paste the link there.
+          // A Simulator is never a tester's phone: a plain copy.
+          UIPasteboard.general.string = text
+        #else
+          UIPasteboard.general.setItems(
+            [["public.utf8-plain-text": text]], options: [.localOnly: true])
+        #endif
         result(true)
       }
       return

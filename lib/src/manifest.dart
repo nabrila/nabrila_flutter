@@ -1,10 +1,12 @@
+import 'package:flutter/services.dart' show FlutterVersion;
+
 import 'events.dart';
 import 'redaction.dart';
 
 const int maxNoteLength = 1000;
 
 /// Version of this SDK, sent as `app.sdkVersion`.
-const String sdkVersion = '0.3.6';
+const String sdkVersion = '0.3.7';
 
 /// The git commit the build came from, set with
 /// `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)`; empty when unset.
@@ -24,6 +26,7 @@ class AppInfo {
     required this.appVersion,
     required this.buildNumber,
     this.commit = '',
+    this.flutterVersion = FlutterVersion.version,
   });
 
   final String appName;
@@ -32,6 +35,10 @@ class AppInfo {
 
   /// The commit the build came from ([buildCommit]); sent only when valid.
   final String commit;
+
+  /// The Flutter the app was built with, as the `flutter` tool stamps it
+  /// into every build; null when the build did not come from that tool.
+  final String? flutterVersion;
 }
 
 class DeviceInfo {
@@ -120,6 +127,8 @@ Map<String, Object?> buildManifest({
       'appName': clip(app.appName, 100),
       'appVersion': clip(app.appVersion, 40),
       'buildNumber': clip(app.buildNumber, 40),
+      if (app.flutterVersion case final flutter?)
+        'flutterVersion': clip(flutter, 40),
       'sdkVersion': sdkVersion,
       if (activeRoute != null) 'activeRoute': clip(activeRoute, 300),
       'commit': ?commitOf(app.commit),

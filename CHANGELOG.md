@@ -1,3 +1,14 @@
+## 0.3.7
+
+- A tap on a hand-made button (an `InkWell` with an icon over its label)
+  is named by its label, "Send", and no longer by the icon's widget type.
+- Every report says which Flutter built the app (`app.flutterVersion`), as
+  the `flutter` tool stamps it into the build.
+- The kind the tester picks is filled with the action blue and carries a
+  check: before, a picked chip looked almost like the others.
+- On the iOS Simulator, "Copy link" reaches the Mac's clipboard. A real
+  iPhone still keeps the copy on the device (`localOnly`).
+
 ## 0.3.6
 
 - The report screen comes in two steps. First the screenshot fills the

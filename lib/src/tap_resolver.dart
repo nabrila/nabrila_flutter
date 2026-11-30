@@ -12,6 +12,9 @@ const int _maxHintLength = 80;
 const int _maxAncestors = 80;
 const int _maxTextDepth = 8;
 
+/// A hard stop under [_maxTextDepth], counting every layer.
+const int _maxTextLayers = 48;
+
 /// What a tap touched: a short text, and whether it landed inside a
 /// [NabrilaMask] (then there is never a hint, and the tap keeps no
 /// coordinates).
@@ -139,7 +142,8 @@ String _typeName(Widget widget) {
   return generic > 0 ? name.substring(0, generic) : name;
 }
 
-bool _isActionable(Widget widget) => isMaterialTapTarget(widget);
+bool _isActionable(Widget widget) =>
+    isMaterialTapTarget(widget) || isInkResponse(widget);
 
 bool _isNamedWidget(Widget widget) =>
     (widget is StatelessWidget || widget is StatefulWidget) &&
@@ -172,17 +176,30 @@ final RegExp _privateUse = RegExp(
 /// The first visible text under [element], never inside a [NabrilaMask]
 /// or a text field: a button with a masked card number in it is named by
 /// its other text, or not at all.
+///
+/// [depth] counts only the widgets an app writes: an `InkWell` builds a
+/// dozen private and plumbing layers before its child, and those do not
+/// use up the search.
 @visibleForTesting
-String? firstText(Element element, [int depth = 0]) {
-  if (depth > _maxTextDepth || _isProtected(element.widget)) return null;
-  final own = _directLabel(element.widget);
+String? firstText(Element element, [int depth = 0, int layers = 0]) {
+  final widget = element.widget;
+  if (depth > _maxTextDepth || layers > _maxTextLayers) return null;
+  if (_isProtected(widget)) return null;
+  final own = _directLabel(widget);
   if (own != null) return own;
+  final next = _isFrameworkLayer(widget) ? depth : depth + 1;
   String? result;
   element.visitChildElements((child) {
-    result ??= firstText(child, depth + 1);
+    result ??= firstText(child, next, layers + 1);
   });
   return result;
 }
+
+/// A layer the framework adds around what the app wrote: a private widget
+/// or plumbing.
+bool _isFrameworkLayer(Widget widget) =>
+    widget.runtimeType.toString().startsWith('_') ||
+    _isPlumbing(widget);
 
 /// Hit-tests [position] (in the root coordinate space) and returns the render
 /// objects under it, deepest first.
