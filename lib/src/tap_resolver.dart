@@ -198,8 +198,7 @@ String? firstText(Element element, [int depth = 0, int layers = 0]) {
 /// A layer the framework adds around what the app wrote: a private widget
 /// or plumbing.
 bool _isFrameworkLayer(Widget widget) =>
-    widget.runtimeType.toString().startsWith('_') ||
-    _isPlumbing(widget);
+    widget.runtimeType.toString().startsWith('_') || _isPlumbing(widget);
 
 /// Hit-tests [position] (in the root coordinate space) and returns the render
 /// objects under it, deepest first.

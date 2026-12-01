@@ -1,3 +1,8 @@
+## 0.3.9
+
+- One source file follows the Dart formatter again, so pub.dev's static
+  analysis gives the package its full score. No change in behavior.
+
 ## 0.3.8
 
 - Nothing changes for the app: the native side is split by job. On Android
