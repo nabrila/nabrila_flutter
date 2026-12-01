@@ -32,6 +32,12 @@ jobs:
           # The newest version CI tests (ci.yml). Raised on purpose, never by a new stable.
           flutter-version: 3.50.1
       - run: flutter pub get
+      # ci.yml runs beside this workflow and cannot stop it: the checks that cost pub points run
+      # here too, so a version that would lose a point is never published.
+      - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
       - run: flutter test
+      - run: |
+          dart pub global activate pana 0.23.19
+          dart pub global run pana --no-warning --exit-code-threshold 0 .
       - run: dart pub publish --force
