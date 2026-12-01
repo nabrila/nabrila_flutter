@@ -94,6 +94,14 @@ void main() {
       expect(out, isNot(contains('eyJzdWIi')));
     });
 
+    test('a large body without an @ is cleaned in linear time', () {
+      // 200 KB of one word took 44 s before the email pattern was anchored.
+      final sw = Stopwatch()..start();
+      final out = sanitizeBody('${'A' * 200000} token=abc123 ana@example.com')!;
+      expect(sw.elapsed, lessThan(const Duration(seconds: 2)));
+      expect(out, isNot(contains('ana@example.com')));
+    });
+
     test('logs are redacted before they are kept (SOL #3)', () {
       final runtime = NabrilaRuntime(appKey: 'nbr_test');
       runtime.recordLog(

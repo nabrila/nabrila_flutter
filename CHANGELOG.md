@@ -1,3 +1,10 @@
+## 0.3.10
+
+- With `captureBodies`, a large body that is not JSON (base64, a padded
+  payload, an HTML page) is cleaned in milliseconds. Looking for emails in
+  it used to take seconds on the app's isolate: 4 s for 20 KB, 44 s for
+  200 KB. The same emails are still redacted.
+
 ## 0.3.9
 
 - One source file follows the Dart formatter again, so pub.dev's static

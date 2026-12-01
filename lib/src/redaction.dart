@@ -213,8 +213,11 @@ final RegExp _jwt = RegExp(
   r'\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*',
 );
 
+/// A match starts only where a run of local-part characters starts: without
+/// the lookbehind, a long run with no `@` (a base64 or padded body) was
+/// rescanned from every position, 44 s for 200 KB on the app's isolate.
 final RegExp _email = RegExp(
-  r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}',
+  r'(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}',
 );
 
 /// `name: value`, `name=value` and `"name": "value"`, quoted or not.
