@@ -9,9 +9,15 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run; on main every snapshot is checked.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -20,7 +26,7 @@ jobs:
         flutter-version: ['3.47.6', '3.50.1']
     steps:
       # Actions pinned by commit SHA (tag in the comment) so a moved tag cannot change what runs.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
