@@ -14,6 +14,7 @@ import 'package:nabrila/dio.dart';
 import 'package:nabrila/nabrila.dart';
 import 'package:nabrila/src/capture.dart';
 import 'package:nabrila/src/clipboard.dart';
+import 'package:nabrila/src/native_channel.dart';
 import 'package:nabrila/src/redaction.dart';
 import 'package:nabrila/src/runtime.dart';
 
@@ -209,7 +210,7 @@ void main() {
   ) async {
     final calls = <MethodCall>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('nabrila/replay'),
+      nativeChannel,
       (call) async {
         calls.add(call);
         return true;
@@ -217,7 +218,7 @@ void main() {
     );
     addTearDown(
       () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        const MethodChannel('nabrila/replay'),
+        nativeChannel,
         null,
       ),
     );

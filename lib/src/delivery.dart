@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 
 import 'envelope.dart';
+import 'native_channel.dart';
 import 'outbox.dart';
 import 'uploader.dart';
 
@@ -503,7 +504,7 @@ class ReportDelivery {
   static Future<T> _inBackground<T>(Future<T> Function() work) async {
     int? task;
     try {
-      task = await _channel.invokeMethod<int>('beginBackground');
+      task = await nativeChannel.invokeMethod<int>('beginBackground');
     } on Object {
       task = null;
     }
@@ -512,13 +513,13 @@ class ReportDelivery {
     } finally {
       if (task != null) {
         unawaited(
-          _channel.invokeMethod<void>('endBackground', task).catchError((_) {}),
+          nativeChannel
+              .invokeMethod<void>('endBackground', task)
+              .catchError((_) {}),
         );
       }
     }
   }
-
-  static const MethodChannel _channel = MethodChannel('nabrila/replay');
 
   static Future<void> _quietly(Future<void> Function() work) async {
     try {
@@ -534,9 +535,7 @@ class ReportDelivery {
 /// native side is missing.
 Future<Directory?> defaultStorageDir() async {
   try {
-    final path = await ReportDelivery._channel.invokeMethod<String>(
-      'storageDir',
-    );
+    final path = await nativeChannel.invokeMethod<String>('storageDir');
     if (path != null) return Directory(path);
   } on MissingPluginException {
     // Desktop or tests.

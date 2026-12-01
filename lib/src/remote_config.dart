@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'native_channel.dart';
 import 'uploader.dart';
 
 /// The remote switch for the replay: Nabrila can turn it off for phone
@@ -125,8 +125,7 @@ class RemoteConfig {
 
   static Future<String?> _nativeModel() async {
     try {
-      return await const MethodChannel('nabrila/replay')
-          .invokeMethod<String>('deviceModel');
+      return await nativeChannel.invokeMethod<String>('deviceModel');
     } on Object {
       return null;
     }

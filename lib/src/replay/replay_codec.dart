@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../native_channel.dart';
+
 /// Native encoders of the replay (`ios/` and `android/` of this package).
 ///
 /// Every method returns null when the native side is missing (widget tests,
@@ -9,7 +11,6 @@ import 'package:flutter/services.dart';
 class ReplayCodec {
   const ReplayCodec();
 
-  static const MethodChannel _channel = MethodChannel('nabrila/replay');
   static bool _missing = false;
 
   /// Whether this phone records replays (Android 8 and newer, any iOS the
@@ -17,7 +18,7 @@ class ReplayCodec {
   Future<bool> supported() async {
     if (_missing) return true;
     try {
-      return await _channel.invokeMethod<bool>('supported') ?? false;
+      return await nativeChannel.invokeMethod<bool>('supported') ?? false;
     } on MissingPluginException {
       _missing = true;
       return true;
@@ -61,7 +62,7 @@ class ReplayCodec {
   Future<Uint8List?> _call(String method, Map<String, Object> args) async {
     if (_missing) return null;
     try {
-      return await _channel.invokeMethod<Uint8List>(method, args);
+      return await nativeChannel.invokeMethod<Uint8List>(method, args);
     } on MissingPluginException {
       _missing = true;
       return null;

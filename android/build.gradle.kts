@@ -61,3 +61,10 @@ android {
         disable.add("InvalidPackage")
     }
 }
+
+// Pure-Kotlin rules (no Android classes) are tested on the JVM, from the
+// `android/` folder of any Flutter app that depends on this package:
+// `./gradlew :nabrila:testDebugUnitTest`.
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}

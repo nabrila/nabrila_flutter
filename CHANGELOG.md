@@ -1,3 +1,12 @@
+## 0.3.8
+
+- Nothing changes for the app: the native side is split by job. On Android
+  and iOS the plugin only routes calls, the JPEG and video encoders live in
+  their own classes, and the method channel is now `nabrila/native`.
+- The shake rule and the check that a video matches its frames are tested
+  on the JVM, and an integration test runs every native method on the iOS
+  Simulator and the Android emulator.
+
 ## 0.3.7
 
 - A tap on a hand-made button (an `InkWell` with an icon over its label)
