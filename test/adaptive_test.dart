@@ -77,10 +77,12 @@ void main() {
     testWidgets('battery saver: half the size, half the rate', (tester) async {
       final fine = GlobalKey();
       final normal = await recorderOn(tester, fine, const Signals());
+      // Checked before the capture: the capture's own time may step the
+      // scale down on a slow machine (a CI runner), which is not this test.
+      expect(normal.mode.scale, 1.0);
       await tester.runAsync(
         () => normal.debugCaptureNow(() => fine.currentContext),
       );
-      expect(normal.mode.scale, 1.0);
 
       final saver = GlobalKey();
       final slow = await recorderOn(
