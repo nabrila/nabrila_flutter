@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'guard.dart';
 import 'redaction.dart';
 import 'runtime.dart';
 
@@ -22,8 +23,10 @@ class NabrilaDioInterceptor extends Interceptor {
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    options.extra[_watchKey] = Stopwatch()..start();
-    options.extra[_sessionKey] = NabrilaRuntime.current?.session;
+    SdkGuard.run('dio.onRequest', () {
+      options.extra[_watchKey] = Stopwatch()..start();
+      options.extra[_sessionKey] = NabrilaRuntime.current?.session;
+    });
     handler.next(options);
   }
 
@@ -32,13 +35,19 @@ class NabrilaDioInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
-    _record(response.requestOptions, response);
+    SdkGuard.run(
+      'dio.onResponse',
+      () => _record(response.requestOptions, response),
+    );
     handler.next(response);
   }
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    _record(err.requestOptions, err.response);
+    SdkGuard.run(
+      'dio.onError',
+      () => _record(err.requestOptions, err.response),
+    );
     handler.next(err);
   }
 

@@ -1,4 +1,4 @@
-package com.nabrila.sdk
+package com.nabrila.core
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -80,12 +80,15 @@ internal class VideoEncoder(private val cacheDir: File) {
     try {
       val type = codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
       check(type.colorFormats.contains(YUV420_FLEXIBLE)) { "no flexible YUV input" }
-      val (width, height) = fitSize(type.videoCapabilities, sourceWidth, sourceHeight)
+      // Declared nullable from API 37's stubs on; an AVC encoder always has both.
+      val video = checkNotNull(type.videoCapabilities) { "no video capabilities" }
+      val encoder = checkNotNull(type.encoderCapabilities) { "no encoder capabilities" }
+      val (width, height) = fitSize(video, sourceWidth, sourceHeight)
       val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
         setInteger(MediaFormat.KEY_COLOR_FORMAT, YUV420_FLEXIBLE)
         setInteger(MediaFormat.KEY_FRAME_RATE, 1)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 30)
-        setInteger(MediaFormat.KEY_BIT_RATE, type.videoCapabilities.bitrateRange.clamp(bitrate))
+        setInteger(MediaFormat.KEY_BIT_RATE, video.bitrateRange.clamp(bitrate))
         // B-frames would reorder samples; one picture per second needs none.
         if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         // Software encoders (and some cheap hardware ones) overshoot the
@@ -97,7 +100,6 @@ internal class VideoEncoder(private val cacheDir: File) {
         // Constant quality where the encoder has it (qualityRange is API 28+).
         // Not on Google's software encoders: they are the last resort, and
         // the plain bitrate is the mode they handle best.
-        val encoder = type.encoderCapabilities
         if (Build.VERSION.SDK_INT >= 28 && !isSoftware(name) &&
           encoder.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ)
         ) {
@@ -119,12 +121,21 @@ internal class VideoEncoder(private val cacheDir: File) {
       for ((index, jpeg) in frames.withIndex()) {
         val ms = times[index]
         if (ms <= previous) continue
-        options.inBitmap = bitmap
-        val decoded = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, options) ?: continue
+        val decoded = decode(jpeg, options, bitmap) ?: continue
         bitmap = decoded
-        if (decoded.width < width || decoded.height < height) continue
-        // Sides were rounded down to 16: the frame keeps its top-left part.
-        decoded.getPixels(pixels, 0, width, 0, 0, width, height)
+        // Frames come at the governor's different scales. Within 15 px of the
+        // video (the rounding to 16) the frame keeps its top-left part; any
+        // other size is scaled to the video.
+        if (decoded.width in width..width + 15 && decoded.height in height..height + 15) {
+          decoded.getPixels(pixels, 0, width, 0, 0, width, height)
+        } else {
+          val scaled = Bitmap.createScaledBitmap(decoded, width, height, true)
+          try {
+            scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+          } finally {
+            if (scaled !== decoded) scaled.recycle()
+          }
+        }
         val input = drain.inputBuffer()
         val image = codec.getInputImage(input) ?: error("no input image")
         writeYuv(image, pixels, width, height)
@@ -157,6 +168,20 @@ internal class VideoEncoder(private val cacheDir: File) {
       try { muxer?.release() } catch (_: Throwable) {}
       bitmap?.recycle()
       file.delete()
+    }
+  }
+
+  /**
+   * Decodes [jpeg] into the memory of [reuse] when it fits. A frame bigger
+   * than that bitmap makes the decoder throw: it is decoded again without it.
+   */
+  private fun decode(jpeg: ByteArray, options: BitmapFactory.Options, reuse: Bitmap?): Bitmap? {
+    options.inBitmap = reuse
+    return try {
+      BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, options)
+    } catch (_: IllegalArgumentException) {
+      options.inBitmap = null
+      BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, options)
     }
   }
 

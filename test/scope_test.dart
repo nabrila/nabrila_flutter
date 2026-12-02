@@ -7,7 +7,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nabrila/nabrila.dart';
-import 'package:nabrila/src/report_status.dart';
 import 'package:nabrila/src/runtime.dart';
 
 import 'support/open_envelope.dart';
@@ -135,6 +134,10 @@ void main() {
     final runtime = NabrilaRuntime(
       appKey: 'nbr_test',
       client: MockClient((request) async {
+        // The config the SDK asks for after the first frame is not a report.
+        if (request.url.path == '/api/v1/config') {
+          return http.Response('{}', 200);
+        }
         requests.add(request);
         return http.Response(
           '{"id":"rep1","expiresAt":"x","keyCustody":"none"}',
@@ -300,84 +303,6 @@ void main() {
     });
   }
 
-  testWidgets('the fix banner names the version, then asks if it works', (
-    tester,
-  ) async {
-    final runtime = NabrilaRuntime(
-      appKey: 'nbr_test',
-      client: MockClient((_) async => http.Response('{"reports":[]}', 200)),
-      storageDir: _freshOutbox(),
-    );
-    Nabrila.debugSetRuntime(runtime);
-    await tester.pumpWidget(_app());
-
-    runtime.loop.updates.value = [
-      const ReportStatus(id: 'r1', status: 'fixed', fixedIn: '1.4.2+37'),
-    ];
-    await tester.pump();
-    expect(find.textContaining('fixed in version 1.4.2+37'), findsOneWidget);
-    expect(find.bySemanticsLabel('It works'), findsNothing);
-
-    runtime.loop.updates.value = [
-      const ReportStatus(
-        id: 'r1',
-        status: 'fixed',
-        fixedIn: '1.4.2+37',
-        askVerdict: true,
-      ),
-    ];
-    await tester.pump();
-    expect(
-      find.text('Your report was fixed. Does it work now?'),
-      findsOneWidget,
-    );
-    expect(find.bySemanticsLabel('It works'), findsOneWidget);
-    expect(find.bySemanticsLabel('It still fails'), findsOneWidget);
-
-    // A report this phone no longer remembers: the question just goes away.
-    await tester.runAsync(
-      () async => tester.tap(find.bySemanticsLabel('It still fails')),
-    );
-    await _until(tester, () => runtime.loop.updates.value.isEmpty);
-    expect(find.text('Your report was fixed. Does it work now?'), findsNothing);
-  });
-
-  testWidgets('the banner shows sending, then could not send', (tester) async {
-    final runtime = NabrilaRuntime(
-      appKey: 'nbr_test',
-      client: MockClient((_) async => http.Response('{"reports":[]}', 200)),
-      storageDir: _freshOutbox(),
-    );
-    Nabrila.debugSetRuntime(runtime);
-    await tester.pumpWidget(_app());
-    runtime.loop.updates.value = [
-      const ReportStatus(
-        id: 'r1',
-        status: 'fixed',
-        fixedIn: '1.4.2',
-        updatedAt: '2026-11-27T10:00:00Z',
-        askVerdict: true,
-      ),
-    ];
-    await tester.pump();
-    expect(find.bySemanticsLabel('It works'), findsOneWidget);
-
-    runtime.loop.answering.value = {'r1': AnswerState.sending};
-    await tester.pump();
-    expect(find.text('Sending…'), findsOneWidget);
-    expect(find.bySemanticsLabel('It works'), findsNothing);
-
-    runtime.loop.answering.value = {'r1': AnswerState.failed};
-    await tester.pump();
-    expect(
-      find.text('Could not send; we will try again later'),
-      findsOneWidget,
-    );
-    expect(find.bySemanticsLabel('It still fails'), findsNothing);
-    // It can still be closed.
-    expect(find.bySemanticsLabel('Close'), findsOneWidget);
-  });
-
   testWidgets('no network: the report waits on the phone and goes out later', (
     tester,
   ) async {
@@ -388,6 +313,10 @@ void main() {
       appKey: 'nbr_test',
       clock: () => now,
       client: MockClient((request) async {
+        // The config the SDK asks for after the first frame is not a report.
+        if (request.url.path == '/api/v1/config') {
+          return http.Response('{}', 200);
+        }
         posts++;
         if (down) throw const SocketException('Network is unreachable');
         return http.Response(
@@ -437,6 +366,10 @@ void main() {
     final runtime = NabrilaRuntime(
       appKey: 'nbr_test',
       client: MockClient((request) async {
+        // The config the SDK asks for after the first frame is not a report.
+        if (request.url.path == '/api/v1/config') {
+          return http.Response('{}', 200);
+        }
         posts++;
         return http.Response(
           '{"id":"rep1","expiresAt":"x","keyCustody":"none"}',
@@ -466,6 +399,10 @@ void main() {
     final runtime = NabrilaRuntime(
       appKey: 'nbr_test',
       client: MockClient((request) async {
+        // The config the SDK asks for after the first frame is not a report.
+        if (request.url.path == '/api/v1/config') {
+          return http.Response('{}', 200);
+        }
         posts++;
         return http.Response('{"error":"too_large"}', 413);
       }),

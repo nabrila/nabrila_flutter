@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'guard.dart';
 import 'runtime.dart';
 
 /// Records route changes into the ring buffer. Add it to
@@ -41,30 +42,39 @@ class NabrilaNavigatorObserver extends NavigatorObserver {
     runtime.recordNavigation(action: action, fromRoute: from, toRoute: to);
   }
 
+  // Each callback runs inside the guard: a bug of the SDK never reaches the
+  // app's `Navigator`.
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    final current = NabrilaRuntime.current?.activeRoute;
-    if (previousRoute != null && current != null) {
-      _covered[previousRoute] = current;
-    }
-    _record('push', current ?? _label(previousRoute), _label(route));
+    SdkGuard.run('navigator.didPush', () {
+      final current = NabrilaRuntime.current?.activeRoute;
+      if (previousRoute != null && current != null) {
+        _covered[previousRoute] = current;
+      }
+      _record('push', current ?? _label(previousRoute), _label(route));
+    });
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    final from = _label(route);
-    if (from == null) return;
-    final to = previousRoute == null
-        ? null
-        : _named(previousRoute) ??
-              _covered[previousRoute] ??
-              _typeName(previousRoute);
-    _record('pop', from, to);
+    SdkGuard.run('navigator.didPop', () {
+      final from = _label(route);
+      if (from == null) return;
+      final to = previousRoute == null
+          ? null
+          : _named(previousRoute) ??
+                _covered[previousRoute] ??
+                _typeName(previousRoute);
+      _record('pop', from, to);
+    });
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
-      _record('replace', _label(oldRoute), _label(newRoute));
+      SdkGuard.run(
+        'navigator.didReplace',
+        () => _record('replace', _label(oldRoute), _label(newRoute)),
+      );
 
   // didRemove is left out: a route removed from below never changes what
   // is on screen, and go_router removes the old page right after pushing

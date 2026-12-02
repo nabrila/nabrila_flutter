@@ -1,31 +1,33 @@
-import Flutter
+#if canImport(UIKit)
 import ObjectiveC
 import UIKit
 
-/// Tells Dart when the phone is shaken, from the same shake gesture iOS
+/// Tells its owner when the phone is shaken, from the same shake gesture iOS
 /// uses for "Undo": no motion sensor, no permission, and it also works in
-/// the Simulator (Device ▸ Shake).
+/// the Simulator (Device ▸ Shake). Each SDK adapts `onShake` to its own
+/// channel.
 ///
 /// UIKit sends the gesture up the responder chain to the key window, so
 /// `UIWindow.motionEnded` is swapped once for a version that calls the
-/// original and then tells the listener. Nothing is sent while Dart is not
-/// listening.
-final class ShakeStream: NSObject, FlutterStreamHandler {
+/// original and then tells the listener. Nothing is sent between `stop()`
+/// and the next `start(_:)`.
+final class ShakeStream {
   static let shared = ShakeStream()
-  fileprivate var sink: FlutterEventSink?
+  private var onShake: (() -> Void)?
   private static var installed = false
 
-  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
-    -> FlutterError?
-  {
+  /// Calls `onShake` on every shake (on the main thread) until `stop()`.
+  func start(_ onShake: @escaping () -> Void) {
     Self.install()
-    sink = events
-    return nil
+    self.onShake = onShake
   }
 
-  func onCancel(withArguments arguments: Any?) -> FlutterError? {
-    sink = nil
-    return nil
+  func stop() {
+    onShake = nil
+  }
+
+  fileprivate func shaken() {
+    onShake?()
   }
 
   private typealias MotionEnded = @convention(c) (
@@ -46,7 +48,7 @@ final class ShakeStream: NSObject, FlutterStreamHandler {
     let block: @convention(block) (AnyObject, UIEvent.EventSubtype, UIEvent?) -> Void = {
       window, motion, event in
       previous(window, selector, motion, event)
-      if motion == .motionShake { ShakeStream.shared.sink?(nil) }
+      if motion == .motionShake { ShakeStream.shared.shaken() }
     }
     let wrapped = imp_implementationWithBlock(block)
     // UIWindow usually inherits motionEnded: adding it to UIWindow leaves
@@ -56,3 +58,4 @@ final class ShakeStream: NSObject, FlutterStreamHandler {
     }
   }
 }
+#endif

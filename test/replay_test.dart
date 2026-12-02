@@ -401,6 +401,61 @@ void main() {
     expect((replay['frames']! as List), hasLength(3));
   });
 
+  group('the video keeps frames of the governors other scales', () {
+    final origin = DateTime.utc(2026, 11, 26, 14);
+    ReplayFrame frame(int s, int w, int h) => ReplayFrame(
+      at: origin.add(Duration(seconds: s)),
+      bytes: Uint8List(4),
+      width: w,
+      height: h,
+    );
+
+    test('a smaller scale joins the run and sets the video size', () async {
+      final codec = _FakeCodec();
+      final take = ReplayTake(
+        frames: [
+          frame(0, 390, 844),
+          frame(1, 390, 844),
+          frame(2, 292, 633),
+          frame(3, 292, 633),
+          frame(4, 390, 844),
+        ],
+        origin: origin,
+        codec: codec,
+      );
+      final video = (await take.video())!;
+      expect(video.frames, hasLength(5));
+      expect([codec.width, codec.height], [390, 844]);
+      expect([video.width, video.height], [390, 844]);
+    });
+
+    test('a rotation still starts over', () async {
+      final codec = _FakeCodec();
+      final take = ReplayTake(
+        frames: [
+          frame(0, 844, 390),
+          frame(1, 633, 292),
+          frame(2, 292, 633),
+          frame(3, 390, 844),
+        ],
+        origin: origin,
+        codec: codec,
+      );
+      final video = (await take.video())!;
+      expect(video.frames, hasLength(2));
+      expect([codec.width, codec.height], [390, 844]);
+    });
+
+    test('another aspect ratio starts over', () async {
+      final take = ReplayTake(
+        frames: [frame(0, 400, 800), frame(1, 390, 844), frame(2, 292, 633)],
+        origin: origin,
+        codec: _FakeCodec(),
+      );
+      expect((await take.video())!.frames, hasLength(2));
+    });
+  });
+
   test('a video over the budget keeps the newest half', () async {
     final origin = DateTime.utc(2026, 11, 26, 14);
     final codec = _FakeCodec(bytesPerFrame: 600000);
@@ -433,6 +488,8 @@ class _FakeCodec extends ReplayCodec {
 
   final int? bytesPerFrame;
   List<int>? times;
+  int? width;
+  int? height;
 
   @override
   Future<Uint8List?> video(
@@ -444,6 +501,8 @@ class _FakeCodec extends ReplayCodec {
     double quality = 0,
   }) async {
     this.times = times;
+    this.width = width;
+    this.height = height;
     final size = bytesPerFrame;
     return size == null
         ? Uint8List.fromList([9, 9, 9])

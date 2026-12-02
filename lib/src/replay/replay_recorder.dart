@@ -8,93 +8,18 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../guard.dart';
 import '../masking/mask_shape.dart';
 import '../native_views.dart';
 import 'replay_codec.dart';
 import 'replay_masks.dart';
+import 'replay_frame.dart';
+import 'replay_governor.dart';
 import 'replay_options.dart';
+import 'replay_take.dart';
 
-/// One picture of the app, already masked and encoded.
-class ReplayFrame {
-  const ReplayFrame({
-    required this.at,
-    required this.bytes,
-    required this.width,
-    required this.height,
-    this.format = 'jpeg',
-  });
-
-  final DateTime at;
-  final Uint8List bytes;
-  final int width;
-  final int height;
-
-  /// `jpeg` from the native encoder, or `png` where it is missing.
-  final String format;
-}
-
-/// What the recorder did and what it cost the phone. A summary goes with
-/// every report (`replay.cost`), so the team sees how the replay behaves on
-/// the phone that sent it. Only the last [window] frames are measured.
-class ReplayStats {
-  static const int window = 600;
-
-  /// Time spent on the UI thread per frame: the mask scan and the `toImage`
-  /// call. This is the part that can make the app stutter.
-  final List<int> syncMicros = [];
-
-  /// From the capture to the encoded frame being ready (mostly off the UI
-  /// thread).
-  final List<int> totalMicros = [];
-
-  /// Encoded size of every frame that was produced.
-  final List<int> bytes = [];
-
-  /// Frames that fell back to PNG because the native encoder was missing.
-  int png = 0;
-
-  int skippedSame = 0;
-  int skippedFrozen = 0;
-  int failures = 0;
-
-  void record({
-    required int syncMicros,
-    required int totalMicros,
-    required int bytes,
-  }) {
-    for (final (list, value) in [
-      (this.syncMicros, syncMicros),
-      (this.totalMicros, totalMicros),
-      (this.bytes, bytes),
-    ]) {
-      if (list.length >= window) list.removeAt(0);
-      list.add(value);
-    }
-  }
-
-  Map<String, Object?> toJson() => {
-    'frames': bytes.length,
-    'skippedSame': skippedSame,
-    'skippedFrozen': skippedFrozen,
-    'failures': failures,
-    'png': png,
-    'syncMicros': _summary(syncMicros),
-    'totalMicros': _summary(totalMicros),
-    'bytes': _summary(bytes),
-  };
-
-  static Map<String, int> _summary(List<int> values) {
-    if (values.isEmpty) return const {};
-    final sorted = [...values]..sort();
-    int at(double p) => sorted[((sorted.length - 1) * p).round()];
-    return {
-      'p50': at(0.5),
-      'p90': at(0.9),
-      'p99': at(0.99),
-      'max': sorted.last,
-    };
-  }
-}
+export 'replay_frame.dart';
+export 'replay_take.dart';
 
 /// While a person acts (a tap or a screen change), frames come this often
 /// for [burstLength], so the screens and states in between are kept.
@@ -105,6 +30,10 @@ const Duration burstLength = Duration(seconds: 2);
 
 /// Shortest time between two frames, even for the one a tap asks for.
 const Duration minFrameGap = Duration(milliseconds: 100);
+
+/// How often the recorder asks the phone about battery saver, heat, memory
+/// and free disk. Rare and off the UI path: the answers change slowly.
+const Duration signalsInterval = Duration(seconds: 10);
 
 /// How often the recorder checks whether a frame is due. Short, so a frame
 /// comes when it is due and not up to a whole check later.
@@ -122,12 +51,22 @@ const Duration tickInterval = Duration(milliseconds: 100);
 /// or a screen change, frames come every [burstInterval]. Masks are painted on
 /// the copy, never on screen. Frames never touch the disk or the network
 /// until the person sends a report.
+///
+/// It never slows the app to keep recording (T-52): every capture is timed
+/// and fed to a [ReplayGovernor], which with the phone's own signals (read
+/// every [signalsInterval]) lowers the size and the rate, pauses, or drops
+/// the video of the report.
 class ReplayRecorder with WidgetsBindingObserver {
   ReplayRecorder({
     this.options = const NabrilaReplay(),
     this._codec = const ReplayCodec(),
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now,
+       _governor = ReplayGovernor(
+         baseIntervalMs: options.frameInterval.inMilliseconds,
+       ) {
+    _mode = _governor.mode(_signals);
+  }
 
   final NabrilaReplay options;
 
@@ -135,6 +74,10 @@ class ReplayRecorder with WidgetsBindingObserver {
   final DateTime Function() _clock;
   final ListQueue<ReplayFrame> _frames = ListQueue<ReplayFrame>();
   final ReplayStats stats = ReplayStats();
+  final ReplayGovernor _governor;
+  Signals _signals = const Signals();
+  late ReplayMode _mode;
+  Timer? _signalsTimer;
 
   BuildContext? Function()? _boundary;
   Timer? _timer;
@@ -150,6 +93,26 @@ class ReplayRecorder with WidgetsBindingObserver {
   DateTime? _last;
   DateTime? _askedAt;
   DateTime? _burstUntil;
+
+  /// How the replay records right now (size, rate, pause, video).
+  ReplayMode get mode => _mode;
+
+  /// False when the phone is short of disk: the report then goes without a
+  /// video, never failing.
+  bool get videoAllowed => _mode.videoAllowed;
+
+  /// The frames to send with a report made now, or null when there are none
+  /// or the phone is short of disk: the report then goes without a video and
+  /// never fails for it. [origin] is the instant `tMs` counts from.
+  ReplayTake? takeFor(DateTime origin) {
+    if (_frames.isEmpty || !videoAllowed) return null;
+    return ReplayTake(
+      frames: frames,
+      origin: origin,
+      quality: options.videoQuality,
+      cost: stats.toJson(),
+    );
+  }
 
   /// Frames kept right now, oldest first.
   List<ReplayFrame> get frames => List.unmodifiable(_frames);
@@ -170,15 +133,35 @@ class ReplayRecorder with WidgetsBindingObserver {
       _codec.supported().then((ok) {
         if (!_running || _timer != null) return;
         if (!ok) return detach();
-        _timer = Timer.periodic(tickInterval, (_) => _tick());
+        _timer = Timer.periodic(
+          tickInterval,
+          (_) => SdkGuard.run('replay.tick', _tick),
+        );
+        unawaited(readSignals());
+        _signalsTimer = Timer.periodic(
+          signalsInterval,
+          (_) => unawaited(readSignals()),
+        );
       }),
     );
+  }
+
+  /// Asks the phone how it is doing and updates [mode]. Never throws.
+  Future<void> readSignals() async {
+    try {
+      _signals = await _codec.signals();
+      _mode = _governor.mode(_signals);
+    } on Object {
+      // The mode stays as it was.
+    }
   }
 
   void detach() {
     _running = false;
     _timer?.cancel();
     _timer = null;
+    _signalsTimer?.cancel();
+    _signalsTimer = null;
     _boundary = null;
     WidgetsBinding.instance.removeObserver(this);
   }
@@ -198,8 +181,14 @@ class ReplayRecorder with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
-    if (_foreground) _dirty = true;
+    SdkGuard.run('replay.lifecycle', () {
+      _foreground = state == AppLifecycleState.resumed;
+      if (_foreground) {
+        _dirty = true;
+        // The phone may have changed while the app was away.
+        unawaited(readSignals());
+      }
+    });
   }
 
   void _onFrame(Duration _) {
@@ -209,27 +198,31 @@ class ReplayRecorder with WidgetsBindingObserver {
   /// A tap ([tap] true) or a screen change. Frames come every
   /// [burstInterval] for [burstLength]; a tap also takes one right away.
   void interaction({bool tap = false}) {
-    if (!_running) return;
-    _burstUntil = _clock().add(burstLength);
-    if (!tap) return;
-    _anchor = true;
-    _tick();
+    SdkGuard.run('replay.interaction', () {
+      if (!_running) return;
+      _burstUntil = _clock().add(burstLength);
+      if (!tap) return;
+      _anchor = true;
+      _tick();
+    });
   }
 
   /// How long to wait after the last frame before taking the next one.
   Duration _wait(DateTime now) {
     if (_anchor) return minFrameGap;
+    final interval = Duration(milliseconds: _mode.intervalMs);
+    // A phone that struggles gets no bursts: the rate the governor chose is
+    // the rate.
+    if (interval > options.frameInterval) return interval;
     final until = _burstUntil;
     if (until != null && now.isBefore(until)) {
-      return burstInterval < options.frameInterval
-          ? burstInterval
-          : options.frameInterval;
+      return burstInterval < interval ? burstInterval : interval;
     }
-    return options.frameInterval;
+    return interval;
   }
 
   void _tick() {
-    if (!_running || _paused || _busy || !_foreground) return;
+    if (!_running || _paused || _busy || !_foreground || _mode.paused) return;
     if (!_dirty && !_anchor) return;
     final now = _clock();
     final last = _last;
@@ -243,7 +236,16 @@ class ReplayRecorder with WidgetsBindingObserver {
     // Captured right after a frame is painted, when the tree is clean.
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _ownFrame = false;
-      unawaited(_capture(keep: keep) ?? Future<void>.value());
+      if (SdkGuard.isOff) {
+        _busy = false;
+        return;
+      }
+      try {
+        unawaited(_capture(keep: keep) ?? Future<void>.value());
+      } on Object catch (error, stack) {
+        _busy = false;
+        SdkGuard.record('replay.capture', error, stack);
+      }
     });
     SchedulerBinding.instance.ensureVisualUpdate();
   }
@@ -307,10 +309,12 @@ class ReplayRecorder with WidgetsBindingObserver {
       }
       final density =
           ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1;
-      ratio = math.min(
-        math.min(1.0, density),
-        options.maxSide / math.max(box.size.width, box.size.height),
-      );
+      ratio =
+          math.min(
+            math.min(1.0, density),
+            options.maxSide / math.max(box.size.width, box.size.height),
+          ) *
+          _mode.scale;
       pending = box.toImage(pixelRatio: ratio);
     } on Object {
       stats.failures++;
@@ -366,6 +370,10 @@ class ReplayRecorder with WidgetsBindingObserver {
         return;
       }
       total.stop();
+      // The governor hears how long the whole capture took, to step down
+      // when the phone is slow and back up when it is fast again.
+      _governor.captured(total.elapsedMicroseconds / 1000);
+      _mode = _governor.mode(_signals);
       stats.record(
         syncMicros: sync.elapsedMicroseconds,
         totalMicros: total.elapsedMicroseconds,
@@ -420,118 +428,4 @@ class ReplayRecorder with WidgetsBindingObserver {
       'png',
     );
   }
-}
-
-/// Frames frozen when the person opened the report, and the instant their
-/// `tMs` count from (the same origin as the events).
-class ReplayTake {
-  ReplayTake({
-    required this.frames,
-    required this.origin,
-    this.quality = 0.5,
-    this.cost,
-    this._codec = const ReplayCodec(),
-  });
-
-  final List<ReplayFrame> frames;
-  final DateTime origin;
-
-  /// What recording cost the phone ([ReplayStats.toJson]), sent with the
-  /// report so the team sees it.
-  final Map<String, Object?>? cost;
-
-  /// Video quality, above 0 up to 1.
-  final double quality;
-  final ReplayCodec _codec;
-  Future<ReplayVideo?>? _video;
-
-  /// The frames as one H.264 video, or null without the native encoder.
-  /// Called as soon as the report sheet opens, so the video is usually
-  /// ready by the time the person taps send; later calls reuse it. With
-  /// [newest], only that many of the last frames go in, and nothing is kept.
-  Future<ReplayVideo?> video({int? newest}) {
-    if (newest != null) return _build(newest);
-    return _video ??= _build(null);
-  }
-
-  Future<ReplayVideo?> _build(int? newest) async {
-    // Only JPEGs of the same size as the last frame: a rotation starts over.
-    final last = frames.isEmpty ? null : frames.last;
-    if (last == null || last.format != 'jpeg') return null;
-    var start = frames.length - 1;
-    while (start > 0) {
-      final f = frames[start - 1];
-      if (f.format != 'jpeg' ||
-          f.width != last.width ||
-          f.height != last.height) {
-        break;
-      }
-      start--;
-    }
-    if (newest != null) start = math.max(start, frames.length - newest);
-    final run = frames.sublist(start);
-    if (run.length < 2) return null;
-    final times = videoTimes(run);
-    final bytes = await _codec
-        .video(
-          [for (final f in run) f.bytes],
-          times,
-          last.width,
-          last.height,
-          quality: quality,
-        )
-        .timeout(videoTimeout, onTimeout: () => null);
-    if (bytes == null) return null;
-    return ReplayVideo(bytes: bytes, frames: run, times: times);
-  }
-}
-
-/// Longest wait for the native video. Some phones' encoders hang (reported
-/// on HyperOS); past this the report goes out with single frames instead.
-const Duration videoTimeout = Duration(seconds: 8);
-
-/// An MP4 of [frames]; frame `i` is shown at `times[i]` ms of the video.
-class ReplayVideo {
-  const ReplayVideo({
-    required this.bytes,
-    required this.frames,
-    required this.times,
-  });
-
-  final Uint8List bytes;
-  final List<ReplayFrame> frames;
-  final List<int> times;
-}
-
-/// Longest pause the video shows. Nothing changed on screen during a longer
-/// one (no frame was taken), so playing it would only be a still picture;
-/// the real time of every frame stays in the report.
-const int maxVideoGapMs = 1500;
-
-/// Where each frame goes in the video: real gaps, with idle ones shortened
-/// to [maxVideoGapMs]. Encoders also spend bits by elapsed time, so a long
-/// pause would make the next frame needlessly heavy.
-List<int> videoTimes(List<ReplayFrame> frames) {
-  final times = <int>[];
-  var t = 0;
-  for (var i = 0; i < frames.length; i++) {
-    if (i > 0) {
-      final gap = frames[i].at.difference(frames[i - 1].at).inMilliseconds;
-      t += gap.clamp(1, maxVideoGapMs);
-    }
-    times.add(t);
-  }
-  return times;
-}
-
-/// The newest [frames] whose bytes fit in [budget], oldest first.
-List<ReplayFrame> framesWithin(List<ReplayFrame> frames, int budget) {
-  final kept = <ReplayFrame>[];
-  var used = 0;
-  for (final frame in frames.reversed) {
-    if (used + frame.bytes.length > budget) break;
-    used += frame.bytes.length;
-    kept.add(frame);
-  }
-  return kept.reversed.toList();
 }

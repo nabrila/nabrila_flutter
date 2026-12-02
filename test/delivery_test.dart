@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:nabrila/src/delivery.dart';
 import 'package:nabrila/src/envelope.dart';
 import 'package:nabrila/src/outbox.dart';
+import 'package:nabrila/src/report_types.dart';
 import 'package:nabrila/src/uploader.dart';
 
 /// A server that can be cut, answers a repeat of the same envelope with the
@@ -130,7 +131,12 @@ void main() {
     expect(outcome.failure, UploadFailure.network);
     expect(outcome.saved, isTrue);
     expect(server.posts, 3);
-    expect(slept, ReportDelivery.quickRetries);
+    // Each wait is its base time plus or minus 20 % (jitter).
+    expect(slept, hasLength(2));
+    for (var i = 0; i < 2; i++) {
+      final base = ReportDelivery.quickRetries[i].inMilliseconds;
+      expect(slept[i].inMilliseconds, inInclusiveRange(base * 0.8, base * 1.2));
+    }
     expect(files().where((f) => f.endsWith('.nbr')), hasLength(1));
   });
 
@@ -548,7 +554,7 @@ void main() {
       storageDir: () async => dir,
       clock: () => now,
       sleep: (d) async => slept.add(d),
-      onSent: (result, key, endpoint, appKey, secret) => sent.add(result.id),
+      onSent: (result, key, endpoint, appKey) => sent.add(result.id),
     );
     final pending = (await d.keep(_sealed(1)))!;
     d.release(pending);
@@ -715,6 +721,89 @@ void main() {
       final back = await (await box.pending()).single.load();
       expect(back.envelope, sealed.envelope);
       expect(back.key, sealed.key);
+    });
+  });
+
+  group('send', () {
+    test('seals once, saves, sends and leaves nothing on disk', () async {
+      final server = _Server();
+      final d = delivery(server);
+      var sealings = 0;
+      final shipment = ReportShipment();
+      final outcome = await d.send(shipment, () async {
+        sealings++;
+        expect(files(), isEmpty);
+        return _sealed(1);
+      });
+      expect(outcome.result?.link, startsWith('https://nabrila.com/r/rep1#k='));
+      expect(sealings, 1);
+      expect(server.posts, 1);
+      expect(files(), isEmpty);
+      expect(shipment.pending, isNull);
+    });
+
+    test('a retry reuses the sealed bytes and the saved copy', () async {
+      final server = _Server()..down = true;
+      final d = delivery(server);
+      var sealings = 0;
+      Future<SealedReport> seal() async {
+        sealings++;
+        return _sealed(1);
+      }
+
+      final shipment = ReportShipment();
+      final first = await d.send(shipment, seal);
+      expect(first.failure, UploadFailure.network);
+      expect(first.saved, isTrue);
+      expect(shipment.pending, isNotNull);
+      expect(files().where((f) => f.endsWith('.nbr')), hasLength(1));
+
+      server.down = false;
+      final again = await d.send(shipment, seal);
+      d.release(shipment.pending);
+      expect(again.result?.id, 'rep1');
+      expect(sealings, 1);
+      expect(server.reports, 1);
+      expect(files(), isEmpty);
+      expect(shipment.pending, isNull);
+    });
+
+    test('a refusal is not kept and lets go of the report', () async {
+      final server = _Server()..status = 401;
+      final d = delivery(server);
+      final shipment = ReportShipment();
+      final outcome = await d.send(shipment, () async => _sealed(1));
+      expect(outcome.failure, UploadFailure.invalidKey);
+      expect(outcome.saved, isFalse);
+      expect(shipment.pending, isNull);
+      expect(files(), isEmpty);
+    });
+
+    test(
+      'an envelope over the cap answers tooLarge, with nothing sent',
+      () async {
+        final server = _Server();
+        final d = delivery(server);
+        final shipment = ReportShipment();
+        final outcome = await d.send(
+          shipment,
+          () async => throw EnvelopeTooLargeException(maxEnvelopeBytes + 1),
+        );
+        expect(outcome.failure, UploadFailure.tooLarge);
+        expect(outcome.saved, isFalse);
+        expect(shipment.sealed, isNull);
+        expect(server.requests, isEmpty);
+        expect(files(), isEmpty);
+      },
+    );
+
+    test('any other error from sealing reaches the caller', () async {
+      final d = delivery(_Server());
+      await expectLater(
+        d.send(ReportShipment(), () async => throw StateError('lost')),
+        throwsStateError,
+      );
+      expect(files(), isEmpty);
     });
   });
 

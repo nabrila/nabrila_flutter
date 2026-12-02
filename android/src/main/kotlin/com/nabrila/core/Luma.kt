@@ -1,4 +1,4 @@
-package com.nabrila.sdk
+package com.nabrila.core
 
 import java.util.Locale
 

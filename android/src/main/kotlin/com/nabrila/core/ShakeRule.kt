@@ -1,4 +1,4 @@
-package com.nabrila.sdk
+package com.nabrila.core
 
 /**
  * What counts as a shake, apart from the sensor so it is tested on the JVM:

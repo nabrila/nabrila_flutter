@@ -101,18 +101,43 @@ class RecordedEvent {
     'resBodyPreview': ?resBodyPreview,
   });
 
+  /// What [EventsStore] writes to disk: [at] as an absolute instant, the
+  /// fields as they are (already redacted).
+  Map<String, Object?> toStored() => {
+    'kind': kind,
+    'at': at.toUtc().toIso8601String(),
+    'fields': fields,
+  };
+
+  /// Reads what [toStored] wrote; null when it is not an event of this SDK.
+  static RecordedEvent? fromStored(Object? json) {
+    if (json is! Map) return null;
+    final kind = json['kind'];
+    final at = DateTime.tryParse('${json['at']}');
+    final fields = json['fields'];
+    if (kind is! String || !_storedKinds.contains(kind)) return null;
+    if (at == null || fields is! Map) return null;
+    return RecordedEvent._(at, kind, fields.cast<String, Object?>());
+  }
+
+  static const Set<String> _storedKinds = {'tap', 'navigation', 'log', 'http'};
+
   Map<String, Object?> toJson(DateTime origin) {
     final ms = at.difference(origin).inMilliseconds;
     return {'kind': kind, 'tMs': ms < 0 ? 0 : ms, ...fields};
   }
 }
 
-/// In-memory ring buffer. Nothing is ever written to disk.
+/// In-memory ring buffer. It is written to disk only when the app goes to
+/// the background (see `EventsStore`), already redacted.
 class EventBuffer {
   EventBuffer({this.capacity = maxEvents});
 
   final int capacity;
   final List<RecordedEvent> _events = [];
+
+  /// Bumped by every change, so a writer can tell nothing is new.
+  int version = 0;
 
   int get length => _events.length;
 
@@ -122,6 +147,7 @@ class EventBuffer {
   /// Puts [event] in place of the newest one. Events are never changed in
   /// place, so a snapshot already taken keeps what it had.
   void replaceLast(RecordedEvent event) {
+    version++;
     if (_events.isEmpty) {
       add(event);
     } else {
@@ -130,6 +156,7 @@ class EventBuffer {
   }
 
   void add(RecordedEvent event) {
+    version++;
     _events.add(event);
     if (_events.length > capacity) {
       _events.removeRange(0, _events.length - capacity);
@@ -138,7 +165,20 @@ class EventBuffer {
 
   List<RecordedEvent> snapshot() => List.unmodifiable(_events);
 
-  void clear() => _events.clear();
+  void clear() {
+    version++;
+    _events.clear();
+  }
+
+  /// Puts [older] events (restored from an earlier run) before the ones
+  /// recorded so far, keeping the newest [capacity]. They do not count as a
+  /// change to write down again.
+  void restore(List<RecordedEvent> older) {
+    _events.insertAll(0, older);
+    if (_events.length > capacity) {
+      _events.removeRange(0, _events.length - capacity);
+    }
+  }
 
   /// The instant `tMs` counts from, or null while empty.
   DateTime? get origin => _events.isEmpty ? null : _events.first.at;

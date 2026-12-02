@@ -64,7 +64,12 @@ android {
 
 // Pure-Kotlin rules (no Android classes) are tested on the JVM, from the
 // `android/` folder of any Flutter app that depends on this package:
-// `./gradlew :nabrila:testDebugUnitTest`.
+// `./gradlew :nabrila:testDebugUnitTest`. The shared native core
+// (`src/*/kotlin/com/nabrila/core`) is linked from `packages/nabrila-native/`.
 dependencies {
+    // The generated `NativeApi.g.kt` answers `suspend` calls on coroutines.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
+    // The test vectors are read as JSON; the Android stub of org.json does nothing on the JVM.
+    testImplementation("org.json:json:20240303")
 }

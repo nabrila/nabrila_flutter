@@ -1,27 +1,28 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:share_plus/share_plus.dart';
 
 import 'capture.dart';
 import 'capture_overlay.dart';
-import 'clipboard.dart';
+import 'delivered_banner.dart';
 import 'element_locator.dart';
 import 'events.dart';
+import 'floating_button.dart';
+import 'guard.dart';
 import 'l10n.dart';
 import 'manifest.dart';
 import 'replay/replay_recorder.dart';
 import 'report_details.dart';
-import 'report_status.dart';
+import 'report_types.dart';
 import 'runtime.dart';
 import 'shake.dart';
 import 'tap_resolver.dart';
-import 'uploader.dart';
+
+export 'floating_button.dart' show clampButtonOffset;
 
 /// Wrap the whole app with it: `runApp(const NabrilaScope(child: MyApp()))`.
 ///
@@ -45,9 +46,12 @@ class _NabrilaScopeState extends State<NabrilaScope>
   ReportSummary _summary = const ReportSummary();
   ReplayTake? _replay;
   ShakeTrigger? _shake;
-  AppLifecycleListener? _lifecycle;
   bool _busy = false;
-  Offset _buttonOffset = const Offset(16, 120);
+
+  /// The runtime this scope started with, kept after the SDK turns itself
+  /// off so the scope can still let go of what it started. Null when the SDK
+  /// was off from the start.
+  NabrilaRuntime? _runtime;
 
   @override
   void initState() {
@@ -55,16 +59,61 @@ class _NabrilaScopeState extends State<NabrilaScope>
     // Added before the app's own `WidgetsApp` (the scope wraps it), so the
     // back button reaches the capture flow first.
     WidgetsBinding.instance.addObserver(this);
-    final runtime = NabrilaRuntime.current;
-    runtime?.replay?.attach(() => _boundaryKey.currentContext);
-    // Reports saved earlier (no network, app closed mid-send) go out now.
-    runtime?.delivery.start();
-    if (runtime != null) {
-      // The recorder is kept while blocked: a fresh config that no longer
-      // blocks this model puts it back.
-      final recorder = runtime.replay;
+    _runtime = NabrilaRuntime.current;
+    SdkGuard.off.addListener(_onOff);
+    SdkGuard.run('scope.init', () {
+      final runtime = _runtime;
+      if (runtime == null) return;
+      if (runtime.shake) {
+        _shake = ShakeTrigger(() {
+          if (_capture == null) _openGuarded();
+        })..start();
+      }
+      // What is not urgent waits for the first frame: the app shows first.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(
+          SdkGuard.runAsync('scope.deferred', () => _startDeferred(runtime)),
+        ),
+      );
+    });
+  }
+
+  /// The work that can wait for the first frame (T-54): what the server said
+  /// last time, the replay, the saved reports and the config. What the
+  /// server said last time comes first, from disk: a run it turned off
+  /// records and uploads nothing.
+  Future<void> _startDeferred(NabrilaRuntime runtime) async {
+    final sdk = await runtime.config.cachedSdk();
+    if (!mounted || SdkGuard.isOff) return;
+    if (!sdk.enabled) {
+      // Reports already saved stay on disk.
+      SdkGuard.disable('remote switch: sdk.enabled is false');
+      // The config is still fetched, in the background: a later `enabled:
+      // true` turns the SDK back on at the next start. Without this a remote
+      // shutdown would be permanent. No button, hook or recording is
+      // involved, only this one request and the file it refreshes.
       unawaited(
-        runtime.config.apply(
+        SdkGuard.runAsync(
+          'config.refresh',
+          () => runtime.config.apply(() {}),
+          evenIfOff: true,
+        ),
+      );
+      return;
+    }
+    runtime.captureNetwork = sdk.network;
+    runtime.replay?.attach(() => _boundaryKey.currentContext);
+    // Reports saved earlier (no network, app closed mid-send) go out now.
+    runtime.delivery.start();
+    // The last events before the app went to the background, if it died.
+    unawaited(SdkGuard.runAsync('events.restore', runtime.restoreEvents));
+    // The recorder is kept while blocked: a fresh config that no longer
+    // blocks this model puts it back.
+    final recorder = runtime.replay;
+    unawaited(
+      SdkGuard.runAsync(
+        'config.apply',
+        () => runtime.config.apply(
           () {
             runtime.replay?.detach();
             runtime.replay = null;
@@ -75,23 +124,58 @@ class _NabrilaScopeState extends State<NabrilaScope>
               ..attach(() => _boundaryKey.currentContext);
           },
         ),
-      );
-      unawaited(runtime.loop.poll());
-      _lifecycle = AppLifecycleListener(
-        onResume: () => unawaited(runtime.loop.poll()),
-      );
-    }
-    if (runtime != null && runtime.shake) {
-      _shake = ShakeTrigger(() {
-        if (_capture == null) unawaited(_open());
-      })..start();
-    }
+      ),
+    );
+  }
+
+  /// The SDK turned itself off (internal errors or the remote switch): the
+  /// button goes, and the recorder, the drain and the shake stop. The app's
+  /// own tree stays as it is, so it never loses its state.
+  void _onOff() {
+    SdkGuard.run('scope.off', () {
+      _shake?.dispose();
+      _shake = null;
+      _capture?.dispose();
+      _capture = null;
+      _manifest = null;
+      _replay = null;
+      _runtime?.replay?.detach();
+      _runtime?.delivery.dispose();
+      scheduleMicrotask(() {
+        if (mounted) setState(() {});
+      });
+    }, evenIfOff: true);
+  }
+
+  void _openGuarded() => unawaited(SdkGuard.runAsync('scope.open', _open));
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    SdkGuard.run('scope.lifecycle', () {
+      final leaving =
+          state == AppLifecycleState.paused ||
+          state == AppLifecycleState.hidden ||
+          state == AppLifecycleState.detached;
+      // The last events go to disk, off the UI path, in case the system
+      // kills the app while it is away.
+      if (leaving) {
+        unawaited(
+          SdkGuard.runAsync(
+            'events.persist',
+            () async => NabrilaRuntime.current?.persistEvents(),
+          ),
+        );
+      }
+    });
   }
 
   NabrilaStrings get _strings =>
       NabrilaStrings.forLocale(View.of(context).platformDispatcher.locale);
 
-  void _onPointerDown(PointerDownEvent event) {
+  void _onPointerDown(PointerDownEvent event) =>
+      SdkGuard.run('scope.pointer', () => _recordPointer(event));
+
+  void _recordPointer(PointerDownEvent event) {
     final runtime = NabrilaRuntime.current;
     final box = _boundaryKey.currentContext?.findRenderObject();
     final root = _boundaryKey.currentContext;
@@ -145,14 +229,9 @@ class _NabrilaScopeState extends State<NabrilaScope>
       final route = runtime.activeRoute;
       final appContext = Map.of(runtime.context);
       final recorder = runtime.replay?..pause();
-      final replay = recorder == null || recorder.frames.isEmpty
-          ? null
-          : ReplayTake(
-              frames: recorder.frames,
-              origin: frozen.origin ?? capturedAt,
-              quality: recorder.options.videoQuality,
-              cost: recorder.stats.toJson(),
-            );
+      // A phone short of disk sends the report without a video: it never
+      // fails for it.
+      final replay = recorder?.takeFor(frozen.origin ?? capturedAt);
       // The video is built while the person writes the note.
       if (replay != null) unawaited(replay.video());
       final device = DeviceInfo(
@@ -214,7 +293,7 @@ class _NabrilaScopeState extends State<NabrilaScope>
 
   void _close() {
     _capture?.dispose();
-    NabrilaRuntime.current?.replay?.resume();
+    SdkGuard.run('scope.close', () => NabrilaRuntime.current?.replay?.resume());
     setState(() {
       _capture = null;
       _manifest = null;
@@ -224,49 +303,82 @@ class _NabrilaScopeState extends State<NabrilaScope>
 
   /// The widget at [spot] of the screenshot, found in the live app that
   /// sits right below the capture flow.
-  PointedElement _locate(Offset spot) {
-    final root = _boundaryKey.currentContext;
-    final box = root?.findRenderObject();
-    if (root is! Element || box is! RenderBox) {
-      return PointedElement(xNorm: spot.dx, yNorm: spot.dy);
-    }
-    return locateElement(root, box, xNorm: spot.dx, yNorm: spot.dy);
-  }
+  PointedElement _locate(Offset spot) =>
+      SdkGuard.run('scope.locate', () {
+        final root = _boundaryKey.currentContext;
+        final box = root?.findRenderObject();
+        if (root is! Element || box is! RenderBox) {
+          return PointedElement(xNorm: spot.dx, yNorm: spot.dy);
+        }
+        return locateElement(root, box, xNorm: spot.dx, yNorm: spot.dy);
+      }) ??
+      PointedElement(xNorm: spot.dx, yNorm: spot.dy);
 
   /// While the capture flow is open, back belongs to it: the app behind
   /// must not pop a page the person cannot see.
   @override
-  Future<bool> didPopRoute() async {
-    if (_capture == null) return false;
-    _back.press();
-    return true;
-  }
+  Future<bool> didPopRoute() async =>
+      SdkGuard.run('scope.pop', () {
+        if (_capture == null) return false;
+        _back.press();
+        return true;
+      }) ??
+      false;
 
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) =>
-      _capture != null;
+      SdkGuard.run('scope.backGesture', () => _capture != null) ?? false;
 
   @override
   void handleCommitBackGesture() {
-    if (_capture != null) _back.press();
+    SdkGuard.run('scope.backGesture', () {
+      if (_capture != null) _back.press();
+    });
   }
 
   @override
   void dispose() {
+    SdkGuard.off.removeListener(_onOff);
     WidgetsBinding.instance.removeObserver(this);
-    _back.dispose();
-    _shake?.dispose();
-    _lifecycle?.dispose();
-    _capture?.dispose();
-    NabrilaRuntime.current?.replay?.detach();
-    NabrilaRuntime.current?.delivery.dispose();
+    SdkGuard.run('scope.dispose', () {
+      _back.dispose();
+      _shake?.dispose();
+      _capture?.dispose();
+      _runtime?.replay?.detach();
+      _runtime?.delivery.dispose();
+    }, evenIfOff: true);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    // Off from the start: the app's own tree, untouched.
+    if (_runtime == null) return widget.child;
+    return SdkGuard.run('scope.build', () => _buildScope(context)) ?? _inert();
+  }
+
+  /// The tree of an SDK that turned itself off: the same widgets in the same
+  /// places (so the app keeps its state) with no button and no flow.
+  Widget _inert() => Directionality(
+    textDirection: TextDirection.ltr,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          key: _boundaryKey,
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: _onPointerDown,
+            child: widget.child,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildScope(BuildContext context) {
     final runtime = NabrilaRuntime.current;
-    if (runtime == null) return widget.child;
+    if (runtime == null) return _inert();
     final capture = _capture;
     final manifest = _manifest;
     return Directionality(
@@ -282,18 +394,21 @@ class _NabrilaScopeState extends State<NabrilaScope>
               child: widget.child,
             ),
           ),
-          if (capture == null) _button(),
+          if (capture == null)
+            FloatingReportButton(
+              label: _strings.floatingButton,
+              onOpen: _openGuarded,
+            ),
           if (capture == null)
             ValueListenableBuilder<List<UploadResult>>(
               valueListenable: runtime.delivery.delivered,
               builder: (context, delivered, _) => delivered.isNotEmpty
-                  ? _deliveredBanner(runtime, delivered.first)
-                  : ValueListenableBuilder<List<ReportStatus>>(
-                      valueListenable: runtime.loop.updates,
-                      builder: (context, updates, _) => updates.isEmpty
-                          ? const SizedBox.shrink()
-                          : _statusBanner(runtime, updates.first),
-                    ),
+                  ? DeliveredBanner(
+                      delivery: runtime.delivery,
+                      result: delivered.first,
+                      strings: _strings,
+                    )
+                  : const SizedBox.shrink(),
             ),
           if (capture != null && manifest != null)
             Positioned.fill(
@@ -313,199 +428,4 @@ class _NabrilaScopeState extends State<NabrilaScope>
       ),
     );
   }
-
-  /// What the team said about a report this phone sent.
-  Widget _statusBanner(NabrilaRuntime runtime, ReportStatus update) =>
-      ValueListenableBuilder<Map<String, AnswerState>>(
-        valueListenable: runtime.loop.answering,
-        builder: (context, answering, _) =>
-            _statusFrame(runtime, update, answering[update.id]),
-      );
-
-  Widget _statusFrame(
-    NabrilaRuntime runtime,
-    ReportStatus update,
-    AnswerState? answer,
-  ) {
-    final s = _strings;
-    final fixedIn = update.fixedIn;
-    final title = answer == AnswerState.sending
-        ? s.loopSending
-        : answer == AnswerState.failed
-        ? s.loopSendFailed
-        : update.askVerdict
-        ? s.loopAsk
-        : switch (update.status) {
-            'fixed' when fixedIn != null => s.loopFixedIn.replaceAll(
-              '{version}',
-              fixedIn,
-            ),
-            'fixed' => s.loopFixed,
-            'needs_info' => s.loopNeedsInfo,
-            _ => s.loopWontFix,
-          };
-    final note = update.note;
-    return _bannerFrame(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: _bannerText),
-          if (answer == null && note != null && note.trim().isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                s.loopNoteFrom.replaceAll('{note}', note.trim()),
-                style: _bannerText.copyWith(color: Colors.white70),
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-      ),
-      [
-        if (update.askVerdict && answer == null) ...[
-          _bannerAction(
-            Icons.thumb_up_alt_outlined,
-            s.loopWorks,
-            () => unawaited(runtime.loop.answer(update, works: true)),
-          ),
-          _bannerAction(
-            Icons.thumb_down_alt_outlined,
-            s.loopStillFails,
-            () => unawaited(runtime.loop.answer(update, works: false)),
-          ),
-        ],
-        _bannerAction(
-          Icons.close,
-          s.close,
-          () => unawaited(runtime.loop.seen(update)),
-        ),
-      ],
-    );
-  }
-
-  static const TextStyle _bannerText = TextStyle(
-    color: Colors.white,
-    fontSize: 14,
-  );
-
-  Widget _bannerFrame(Widget content, List<Widget> actions) => Positioned(
-    left: 12,
-    right: 12,
-    top: MediaQuery.maybePaddingOf(context)?.top ?? 24,
-    child: Material(
-      color: const Color(0xFF111827),
-      elevation: 6,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
-        child: Row(
-          children: [
-            Expanded(child: content),
-            ...actions,
-          ],
-        ),
-      ),
-    ),
-  );
-
-  /// Link of a saved report that went out after its flow was closed.
-  Widget _deliveredBanner(NabrilaRuntime runtime, UploadResult result) {
-    final delivery = runtime.delivery;
-    const text = _bannerText;
-    return Positioned(
-      left: 12,
-      right: 12,
-      top: MediaQuery.maybePaddingOf(context)?.top ?? 24,
-      child: Material(
-        color: const Color(0xFF111827),
-        elevation: 6,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
-          child: Row(
-            children: [
-              Expanded(child: Text(_strings.deliveredLater, style: text)),
-              _bannerAction(Icons.copy, _strings.copy, () {
-                unawaited(copySecret(result.link));
-                delivery.seen(result);
-              }),
-              _bannerAction(Icons.ios_share, _strings.share, () {
-                SharePlus.instance.share(ShareParams(text: result.link));
-                delivery.seen(result);
-              }),
-              _bannerAction(
-                Icons.close,
-                _strings.close,
-                () => delivery.seen(result, dismiss: true),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// An icon button that needs no `Overlay` or localizations: the scope
-  /// sits above the app's `MaterialApp`, so `IconButton` tooltips would
-  /// have nowhere to show.
-  Widget _bannerAction(IconData icon, String label, VoidCallback onTap) =>
-      Semantics(
-        button: true,
-        label: label,
-        excludeSemantics: true,
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Icon(icon, color: Colors.white, size: 22),
-          ),
-        ),
-      );
-
-  Widget _button() {
-    final size =
-        MediaQuery.maybeSizeOf(context) ??
-        View.of(context).physicalSize / View.of(context).devicePixelRatio;
-    return Positioned(
-      right: _buttonOffset.dx,
-      bottom: _buttonOffset.dy,
-      child: GestureDetector(
-        onPanUpdate: (d) => setState(() {
-          _buttonOffset = clampButtonOffset(_buttonOffset - d.delta, size);
-        }),
-        child: Semantics(
-          button: true,
-          label: _strings.floatingButton,
-          child: Material(
-            color: const Color(0xFF111827),
-            elevation: 6,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: _open,
-              child: const SizedBox(
-                width: 48,
-                height: 48,
-                child: Icon(Icons.bug_report_outlined, color: Colors.white),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
-
-/// Size of the floating button's touch area.
-const double _buttonExtent = 56;
-
-/// Where the floating button may sit: inside the window, measured from its
-/// bottom right corner. A window smaller than the button (a split screen,
-/// a picture-in-picture app) pins it to the corner instead of failing.
-@visibleForTesting
-Offset clampButtonOffset(Offset wanted, Size window) => Offset(
-  wanted.dx.clamp(0, math.max(0, window.width - _buttonExtent)),
-  wanted.dy.clamp(0, math.max(0, window.height - _buttonExtent)),
-);

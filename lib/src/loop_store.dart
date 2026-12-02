@@ -1,10 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'status_crypto.dart';
-
-/// `loop/sent.json`: the reports this phone sent, each with its key, its
-/// verdict secret and the marks of what the tester already saw or answered.
+/// `loop/sent.json`: the reports this phone sent, each with its id and key.
 /// Every read-modify-write runs one at a time.
 class LoopStore {
   LoopStore({required this._storageDir, required this._clock});
@@ -54,14 +51,13 @@ class LoopStore {
     };
   }
 
-  /// Keeps a sent report so its status can be asked for later.
+  /// Keeps a sent report so the tester can find it again.
   Future<void> remember({
     required String id,
     required List<int> key,
     required String endpoint,
     required String appKey,
     String? expiresAt,
-    List<int>? verdictSecret,
   }) => serial(() async {
     final file = await this.file();
     if (file == null) return;
@@ -69,9 +65,6 @@ class LoopStore {
     final all = reports(state)
       ..[id] = {
         'key': base64Encode(key),
-        // base64url without padding, as the answer sends it (D34).
-        if (verdictSecret != null)
-          'verdictSecret': base64UrlNoPad(verdictSecret),
         'endpoint': endpoint,
         'appKey': appKey,
         'sentAt': _clock().toUtc().toIso8601String(),
@@ -97,24 +90,6 @@ class LoopStore {
         );
     return Map.fromEntries(alive.take(maxReports));
   }
-
-  /// Runs [change] on the saved reports and writes them back, serialized.
-  /// Null when there is no file yet.
-  Future<T?> edit<T>(T Function(Map<String, Map<String, Object?>>) change) =>
-      serial(() async {
-        final file = await this.file();
-        if (file == null || !await file.exists()) return null;
-        final state = await read(file);
-        final all = reports(state);
-        final result = change(all);
-        state['reports'] = all;
-        await write(file, state);
-        return result;
-      });
-
-  /// Adds [values] to the entry of [id].
-  Future<void> mark(String id, Map<String, Object?> values) =>
-      edit((all) => all[id]?.addAll(values));
 
   /// Deletes the file.
   Future<void> delete() => serial(() async {

@@ -9,10 +9,7 @@ import 'native_channel.dart';
 /// Clipboard). Without the native side it is a plain copy.
 Future<void> copySecret(String text) async {
   try {
-    final done = await nativeChannel.invokeMethod<bool>('copySensitive', {
-      'text': text,
-    });
-    if (done == true) return;
+    if (await nativeApi.copySensitive(text)) return;
   } on Object {
     // Older native side, desktop or tests: a plain copy below.
   }

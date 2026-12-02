@@ -128,12 +128,9 @@ carries.
 
 It is a report for anything a person notices, not only crashes. If the
 connection drops, it waits on the phone and goes out later, with no
-duplicates ([Report delivery](https://nabrila.com/docs/delivery)). When your
-team marks it as fixed, the tester's app says so; if the team names the version
-with the fix, the app asks the tester, once they have it, whether it works now,
-and the answer shows in the report. Only the tester's phone can answer: each
-report has a secret that never leaves it (and is not in the link), and an
-answer that could not be sent is kept and retried.
+duplicates ([Report delivery](https://nabrila.com/docs/delivery)). Follow-up
+lives in your tracker: the viewer exports the report as a Linear or GitHub
+issue ([Viewer](https://nabrila.com/docs/viewer#export)).
 
 ## Privacy and encryption
 
@@ -199,6 +196,19 @@ while the app is open, with no background upload. Every limit is in
   Cursor and the local MCP server.
 - Questions: support@nabrila.com.
   [Issues](https://github.com/nabrila/nabrila_flutter/issues) are welcome.
+
+## Working on the package
+
+The native contract (replay encoders, the outbox folder, the sensitive copy)
+is typed with [Pigeon](https://pub.dev/packages/pigeon) in
+`pigeons/native_api.dart`. After changing it, regenerate the Dart, Kotlin and
+Swift bindings with `./tool/generate_pigeon.sh` and commit the three
+`NativeApi.g.*` / `native_api.g.dart` files.
+
+The texts (`es`, `en`, `pt`) and the design tokens of the report screens live in
+`packages/sdk-strings/*.json`. After editing them, run
+`node scripts/gen-sdk-strings.mjs` and commit the generated `l10n.g.dart` and
+`flow_tokens.g.dart`.
 
 ## License
 

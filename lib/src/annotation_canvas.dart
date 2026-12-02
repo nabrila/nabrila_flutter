@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'annotations.dart';
 import 'capture.dart';
+import 'flow_tokens.g.dart';
 
 /// [point] marks the one spot the report is about; it is not drawn on the
 /// picture, the viewer shows it.
@@ -246,7 +247,7 @@ class _AnnotationCanvasState extends State<AnnotationCanvas> {
 }
 
 /// The light on the marked spot.
-const Color _pointColor = Color(0xFFFF8A1F);
+const Color _pointColor = FlowTokens.light;
 
 /// A target ring on the marked spot.
 class _PointPainter extends CustomPainter {
@@ -258,7 +259,7 @@ class _PointPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(point.dx * size.width, point.dy * size.height);
     canvas
-      ..drawCircle(center, 18, Paint()..color = const Color(0x55FF8A1F))
+      ..drawCircle(center, 18, Paint()..color = FlowTokens.lightGlow)
       ..drawCircle(
         center,
         18,

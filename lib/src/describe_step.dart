@@ -306,9 +306,15 @@ class _SentCard extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                   ),
-                  Text(
-                    '${strings.seeDetails} ›',
-                    style: const TextStyle(color: FlowColors.accent),
+                  const SizedBox(width: 8),
+                  // Flexible: at 200 % text the link wraps instead of
+                  // pushing the row past the card.
+                  Flexible(
+                    child: Text(
+                      '${strings.seeDetails} ›',
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(color: FlowColors.accent),
+                    ),
                   ),
                 ],
               ),

@@ -7,11 +7,25 @@ import 'package:http/http.dart' as http;
 import 'native_channel.dart';
 import 'uploader.dart';
 
-/// The remote switch for the replay: Nabrila can turn it off for phone
-/// models where the native encoder is known to crash, without a new build
-/// of the app. The answer is kept on the phone and asked again once a day,
-/// so a phone on a blocked list is protected from its next start on, even
-/// offline.
+/// What the server says about the SDK as a whole (`sdk` of the config).
+/// A missing field means on: an older server, or a config never fetched,
+/// never turns anything off.
+class RemoteSdk {
+  const RemoteSdk({this.enabled = true, this.network = true});
+
+  /// False turns the whole SDK off for the run: no button, recording, hooks
+  /// or uploads. Reports already saved stay on disk.
+  final bool enabled;
+
+  /// False turns the capture of HTTP calls off.
+  final bool network;
+}
+
+/// The remote switches: Nabrila can turn the replay off for phone models
+/// where the native encoder is known to crash, and the whole SDK or its
+/// network capture off, without a new build of the app. The answer is kept
+/// on the phone and asked again once a day, so what it says applies from the
+/// next start on, even offline.
 class RemoteConfig {
   RemoteConfig({
     required this.client,
@@ -30,6 +44,24 @@ class RemoteConfig {
   final Future<String?> Function() _deviceModel;
   final DateTime Function() _clock;
 
+  /// What the answer kept on disk says about the SDK; on when there is none,
+  /// it is for another app key or it cannot be read. Never throws. It reads
+  /// the file only: the start of the SDK waits for this, not for the network.
+  Future<RemoteSdk> cachedSdk() async {
+    try {
+      final file = await _file();
+      if (file == null) return const RemoteSdk();
+      final kept = await _read(file);
+      if (kept == null || kept['appKey'] != appKey) return const RemoteSdk();
+      return RemoteSdk(
+        enabled: kept['sdkEnabled'] != false,
+        network: kept['sdkNetwork'] != false,
+      );
+    } on Object {
+      return const RemoteSdk();
+    }
+  }
+
   /// Calls [disableReplay] when this phone's model is blocked: first from
   /// the answer kept on disk, then from a fresh one when it is a day old.
   /// Never throws.
@@ -38,13 +70,14 @@ class RemoteConfig {
     VoidCallback? enableReplay,
   }) async {
     try {
-      final model = (await _deviceModel())?.toLowerCase().trim();
+      final model = (await _deviceModel())?.toLowerCase().trim() ?? '';
       final file = await _file();
-      if (model == null || model.isEmpty || file == null) return;
+      if (file == null) return;
       final kept = await _read(file);
       // The saved block applies at once, but the daily refresh still runs so
-      // a model that is no longer blocked can get its replay back.
-      final wasBlocked = _blocked(kept, model);
+      // a model that is no longer blocked can get its replay back. Without a
+      // model nothing is blocked, but the SDK's own switches still refresh.
+      final wasBlocked = model.isNotEmpty && _blocked(kept, model);
       if (wasBlocked) disableReplay();
       final fetchedAt = DateTime.tryParse('${kept?['fetchedAt']}');
       final refresh = Duration(
@@ -60,7 +93,7 @@ class RemoteConfig {
       final fresh = await _fetch();
       if (fresh == null) return;
       await _write(file, fresh..['fetchedAt'] = now.toIso8601String());
-      final nowBlocked = _blocked(fresh, model);
+      final nowBlocked = model.isNotEmpty && _blocked(fresh, model);
       if (nowBlocked) {
         if (!wasBlocked) disableReplay();
       } else if (wasBlocked) {
@@ -91,8 +124,12 @@ class RemoteConfig {
     final replay = json['replay'];
     final blocked = replay is Map ? replay['blockedDevices'] : null;
     final refresh = json['refreshAfterSeconds'];
+    final sdk = json['sdk'];
     return {
       'appKey': appKey,
+      // Only an explicit false turns something off.
+      'sdkEnabled': sdk is Map ? sdk['enabled'] != false : true,
+      'sdkNetwork': sdk is Map ? sdk['network'] != false : true,
       'blockedDevices': blocked is List
           ? blocked.whereType<String>().toList()
           : const <String>[],
@@ -125,7 +162,7 @@ class RemoteConfig {
 
   static Future<String?> _nativeModel() async {
     try {
-      return await nativeChannel.invokeMethod<String>('deviceModel');
+      return await nativeApi.deviceModel();
     } on Object {
       return null;
     }

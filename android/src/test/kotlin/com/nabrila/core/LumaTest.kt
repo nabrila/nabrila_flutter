@@ -1,4 +1,4 @@
-package com.nabrila.sdk
+package com.nabrila.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

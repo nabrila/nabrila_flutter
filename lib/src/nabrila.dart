@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'delivery.dart';
+import 'guard.dart';
 import 'navigation.dart';
 import 'replay/replay_options.dart';
 import 'replay/replay_recorder.dart';
@@ -41,7 +42,9 @@ class Nabrila {
   /// It does nothing while the SDK is disabled.
   static NavigatorObserver get navigatorObserver => _observer;
 
-  /// Whether `Nabrila.run` started the SDK with `enabled: true`.
+  /// Whether `Nabrila.run` started the SDK with `enabled: true` and it is
+  /// still on: it turns itself off for the rest of the run after repeated
+  /// internal errors or when the server's remote switch says so.
   static bool get isEnabled => NabrilaRuntime.current != null;
 
   /// Starts the app. With [enabled] false it only calls [app]: no button, no
@@ -54,6 +57,10 @@ class Nabrila {
   /// starts the pairs every report carries (see [setContext]). With
   /// [shake] true, shaking the phone opens the report too; it reads the
   /// motion sensor, which needs no permission.
+  ///
+  /// An error inside the SDK never reaches the app: every entry point is
+  /// guarded, and after five internal errors in one run the SDK turns itself
+  /// off until the next start.
   ///
   /// [endpoint] must be `https://` (a plain `http://` server on this
   /// machine is allowed in debug builds); otherwise the SDK stays off.
@@ -97,29 +104,43 @@ class Nabrila {
       _runWithoutSdk(app, binding, onError);
       return;
     }
-    final runtime = NabrilaRuntime(
-      appKey: appKey,
-      endpoint: endpoint,
-      keepKeyOnDevice: keepKeyOnDevice,
-    )..shake = shake;
-    runtime.replay = replay.enabled
-        ? ReplayRecorder(options: replay, clock: runtime.now)
-        : null;
-    context.forEach(runtime.setContext);
+    SdkGuard.restart();
+    final runtime = SdkGuard.run('start', () {
+      final made = NabrilaRuntime(
+        appKey: appKey,
+        endpoint: endpoint,
+        keepKeyOnDevice: keepKeyOnDevice,
+      )..shake = shake;
+      made.replay = replay.enabled
+          ? ReplayRecorder(options: replay, clock: made.now)
+          : null;
+      context.forEach(made.setContext);
+      return made;
+    });
+    if (runtime == null) {
+      _runWithoutSdk(app, binding, onError);
+      return;
+    }
     NabrilaRuntime.current = runtime;
     final outer = Zone.current;
     runZonedGuarded(
       () {
         (binding ?? WidgetsFlutterBinding.ensureInitialized)();
-        _installErrorHooks();
+        SdkGuard.run('hooks.install', _installErrorHooks);
         app();
         // An app that sets its own handlers inside `app` (or in its first
         // frame) would silently drop the SDK's: they are chained again.
-        _installErrorHooks();
-        _watchErrorHooks(WidgetsBinding.instance);
+        SdkGuard.run('hooks.install', _installErrorHooks);
+        SdkGuard.run(
+          'hooks.watch',
+          () => _watchErrorHooks(WidgetsBinding.instance),
+        );
       },
       (error, stack) {
-        NabrilaRuntime.current?.recordLog('error', '$error', '$stack');
+        SdkGuard.run(
+          'zone.onError',
+          () => NabrilaRuntime.current?.recordLog('error', '$error', '$stack'),
+        );
         if (onError != null) {
           onError(error, stack);
           return;
@@ -134,7 +155,10 @@ class Nabrila {
       },
       zoneSpecification: ZoneSpecification(
         print: (self, parent, zone, line) {
-          NabrilaRuntime.current?.recordPrint(line);
+          SdkGuard.run(
+            'zone.print',
+            () => NabrilaRuntime.current?.recordPrint(line),
+          );
           parent.print(zone, line);
         },
       ),
@@ -166,7 +190,9 @@ class Nabrila {
   static void _watchErrorHooks(WidgetsBinding binding) {
     if (identical(_watched, binding)) return;
     _watched = binding;
-    binding.addPersistentFrameCallback((_) => _installErrorHooks());
+    binding.addPersistentFrameCallback(
+      (_) => SdkGuard.run('hooks.watch', _installErrorHooks),
+    );
   }
 
   /// Puts the SDK's handlers in front of whatever is installed, unless they
@@ -178,11 +204,16 @@ class Nabrila {
         if (_inHook) return flutter?.call(details);
         _inHook = true;
         try {
-          NabrilaRuntime.current?.recordLog(
-            'error',
-            details.exceptionAsString(),
-            details.stack?.toString(),
+          SdkGuard.run(
+            'FlutterError.onError',
+            () => NabrilaRuntime.current?.recordLog(
+              'error',
+              details.exceptionAsString(),
+              details.stack?.toString(),
+            ),
           );
+          // The app's own handler, outside the guard: what it throws or
+          // returns is the app's, as without the SDK.
           flutter?.call(details);
         } finally {
           _inHook = false;
@@ -200,7 +231,11 @@ class Nabrila {
         if (_inHook) return platform?.call(error, stack) ?? false;
         _inHook = true;
         try {
-          NabrilaRuntime.current?.recordLog('error', '$error', '$stack');
+          SdkGuard.run(
+            'PlatformDispatcher.onError',
+            () =>
+                NabrilaRuntime.current?.recordLog('error', '$error', '$stack'),
+          );
           return platform?.call(error, stack) ?? false;
         } finally {
           _inHook = false;
@@ -217,7 +252,10 @@ class Nabrila {
   /// carries what the previous person did. Pairs set with [setContext]
   /// stay; remove them with [clearContext] if they are about the person.
   /// Does nothing while the SDK is disabled.
-  static void clearSession() => NabrilaRuntime.current?.clearSession();
+  static void clearSession() => SdkGuard.run(
+    'clearSession',
+    () => NabrilaRuntime.current?.clearSession(),
+  );
 
   /// Adds a pair that every report from now on carries, such as the
   /// environment, the signed-in test account or a feature flag:
@@ -225,22 +263,29 @@ class Nabrila {
   /// are sent as text, up to 200 characters, and at most 30 pairs are kept;
   /// a key that sounds secret (`token`, `password`…) is sent as
   /// `[REDACTED]`. Does nothing while the SDK is disabled.
-  static void setContext(String key, Object? value) =>
-      NabrilaRuntime.current?.setContext(key, value);
+  static void setContext(String key, Object? value) => SdkGuard.run(
+    'setContext',
+    () => NabrilaRuntime.current?.setContext(key, value),
+  );
 
   /// Removes every pair added with [setContext].
-  static void clearContext() => NabrilaRuntime.current?.context.clear();
+  static void clearContext() => SdkGuard.run(
+    'clearContext',
+    () => NabrilaRuntime.current?.context.clear(),
+  );
 
   /// Deletes every report saved on this phone that was not sent yet, and
   /// the links not seen yet: for an app that lets testers opt out.
   static Future<void> discardSavedReports() async {
-    final runtime = NabrilaRuntime.current;
-    if (runtime != null) {
-      await runtime.delivery.discardAll();
-      await runtime.loop.clear();
-      return;
-    }
-    await _discardQuietly();
+    await SdkGuard.runAsync('discardSavedReports', () async {
+      final runtime = NabrilaRuntime.current;
+      if (runtime != null) {
+        await runtime.delivery.discardAll();
+        await runtime.sent.delete();
+        return;
+      }
+      await _discardQuietly();
+    }, evenIfOff: true);
   }
 
   static Future<void> _discardQuietly() async {

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../native_channel.dart';
+import 'replay_governor.dart';
 
 /// Native encoders of the replay (`ios/` and `android/` of this package).
 ///
@@ -18,12 +19,32 @@ class ReplayCodec {
   Future<bool> supported() async {
     if (_missing) return true;
     try {
-      return await nativeChannel.invokeMethod<bool>('supported') ?? false;
-    } on MissingPluginException {
+      return await nativeApi.supported();
+    } on PlatformException catch (e) {
+      if (!isNativeMissing(e)) return false;
       _missing = true;
       return true;
-    } on PlatformException {
-      return false;
+    }
+  }
+
+  /// Battery saver, heat, memory and free disk, for the governor. Never
+  /// throws: without the native side, or when it fails, the phone counts as
+  /// fine.
+  Future<Signals> signals() async {
+    if (_missing) return const Signals();
+    try {
+      final read = await nativeApi.signals();
+      return Signals(
+        lowMemory: read.lowMemory,
+        powerSave: read.powerSave,
+        thermal: read.thermal,
+        freeDiskBytes: read.freeDiskBytes,
+      );
+    } on PlatformException catch (e) {
+      if (isNativeMissing(e)) _missing = true;
+      return const Signals();
+    } on Object {
+      return const Signals();
     }
   }
 
@@ -33,12 +54,7 @@ class ReplayCodec {
     int width,
     int height, {
     int quality = 60,
-  }) => _call('jpeg', {
-    'rgba': rgba,
-    'width': width,
-    'height': height,
-    'quality': quality,
-  });
+  }) => _call('jpeg', () => nativeApi.jpeg(rgba, width, height, quality));
 
   /// One H.264 MP4 of JPEG [frames], each shown at its [times] entry (ms
   /// from the first frame, increasing). The encoder keeps a constant
@@ -50,24 +66,24 @@ class ReplayCodec {
     int height, {
     int bitrate = 40000,
     double quality = 0.5,
-  }) => _call('video', {
-    'frames': frames,
-    'times': times,
-    'width': width,
-    'height': height,
-    'bitrate': bitrate,
-    'quality': quality,
-  });
+  }) => _call(
+    'video',
+    () => nativeApi.video(frames, times, width, height, bitrate, quality),
+  );
 
-  Future<Uint8List?> _call(String method, Map<String, Object> args) async {
+  Future<Uint8List?> _call(
+    String name,
+    Future<Uint8List> Function() native,
+  ) async {
     if (_missing) return null;
     try {
-      return await nativeChannel.invokeMethod<Uint8List>(method, args);
-    } on MissingPluginException {
-      _missing = true;
-      return null;
+      return await native();
     } on PlatformException catch (e) {
-      debugPrint('nabrila: replay $method failed: ${e.code} ${e.message}');
+      if (isNativeMissing(e)) {
+        _missing = true;
+        return null;
+      }
+      debugPrint('nabrila: replay $name failed: ${e.code} ${e.message}');
       return null;
     }
   }

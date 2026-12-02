@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import 'flow_tokens.g.dart';
+
 /// Marks native views (maps, web views, video players) on a picture.
 /// Flutter cannot copy what they show: they come out blank or old. The mark
 /// is a light veil with a dashed edge and, when there is room, [label], so
@@ -13,9 +15,9 @@ void paintNativePlaceholders(
   double scale, {
   String? label,
 }) {
-  final veil = Paint()..color = const Color(0x5964748B);
+  final veil = Paint()..color = FlowTokens.nativeViewVeil;
   final edge = Paint()
-    ..color = const Color(0xFF94A3B8)
+    ..color = FlowTokens.nativeViewEdge
     ..style = PaintingStyle.stroke
     ..strokeWidth = (2 * scale).clamp(1.0, 4.0);
   for (final logical in rects) {
@@ -56,7 +58,7 @@ void _label(Canvas canvas, Rect r, String text, double scale) {
       ui.ParagraphBuilder(
           ui.ParagraphStyle(fontSize: 12 * scale, maxLines: 1, ellipsis: '…'),
         )
-        ..pushStyle(ui.TextStyle(color: const Color(0xFFFFFFFF)))
+        ..pushStyle(ui.TextStyle(color: FlowTokens.nativeViewLabel))
         ..addText(text);
   final paragraph = builder.build()
     ..layout(ui.ParagraphConstraints(width: r.width - 24 * scale));
@@ -69,7 +71,7 @@ void _label(Canvas canvas, Rect r, String text, double scale) {
   );
   canvas.drawRRect(
     RRect.fromRectAndRadius(pill, Radius.circular(6 * scale)),
-    Paint()..color = const Color(0xCC1F2937),
+    Paint()..color = FlowTokens.nativeViewLabelBackground,
   );
   canvas.drawParagraph(paragraph, Offset(pill.left + pad, pill.top + pad / 2));
   paragraph.dispose();

@@ -1,4 +1,4 @@
-package com.nabrila.sdk
+package com.nabrila.core
 
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream

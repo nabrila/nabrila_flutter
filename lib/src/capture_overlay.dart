@@ -9,16 +9,23 @@ import 'describe_step.dart';
 import 'element_locator.dart';
 import 'envelope.dart';
 import 'flow_style.dart';
+import 'flow_tokens.g.dart';
 import 'l10n.dart';
 import 'manifest.dart';
 import 'mark_step.dart';
-import 'outbox.dart';
 import 'replay/replay_recorder.dart';
 import 'report_details.dart';
+import 'report_types.dart';
 import 'runtime.dart';
-import 'uploader.dart';
 
 enum _Phase { editing, sending, done, failed }
+
+const Set<String> _rtlLanguages = {'ar', 'fa', 'he', 'ps', 'ur', 'yi', 'ckb'};
+
+TextDirection _directionOf(Locale locale) =>
+    _rtlLanguages.contains(locale.languageCode)
+    ? TextDirection.rtl
+    : TextDirection.ltr;
 
 /// The system back button, pressed while the flow is open. The scope hears
 /// it before the app's own navigator does and passes it here, so back never
@@ -62,6 +69,14 @@ class NabrilaCaptureOverlay extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: flowTheme(),
+      // The flow follows the direction of the phone's language, not the
+      // scope's fixed left to right.
+      builder: (context, child) => Directionality(
+        textDirection: _directionOf(
+          WidgetsBinding.instance.platformDispatcher.locale,
+        ),
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: _CaptureFlow(
         capture: capture,
         runtime: runtime,
@@ -113,8 +128,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   String? _kind;
   PointedElement? _pointed;
   _Phase _phase = _Phase.editing;
-  SealedReport? _sealed;
-  PendingReport? _pending;
+  final ReportShipment _shipment = ReportShipment();
   UploadResult? _result;
   UploadFailure? _failure;
   bool _saved = false;
@@ -141,7 +155,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   void dispose() {
     widget.back?.removeListener(_onBack);
     // A report still waiting goes out later on its own.
-    widget.runtime.delivery.release(_pending);
+    widget.runtime.delivery.release(_shipment.pending);
     _note.dispose();
     super.dispose();
   }
@@ -210,17 +224,9 @@ class _CaptureFlowState extends State<_CaptureFlow> {
     // seal would make a second, different report.
     if (_phase == _Phase.sending) return;
     setState(() => _phase = _Phase.sending);
-    final delivery = widget.runtime.delivery;
     try {
-      final sealed = _sealed ??= await _seal();
-      // On disk before the first byte goes out: a cut, a timeout or the app
-      // being closed never loses the report.
-      _pending ??= await delivery.keep(sealed);
-      final outcome = await delivery.deliver(sealed, _pending);
-      if (!outcome.saved) {
-        delivery.release(_pending);
-        _pending = null;
-      }
+      // Seals, saves, sends and lets go of the report, in that order.
+      final outcome = await widget.runtime.delivery.send(_shipment, _seal);
       if (!mounted) return;
       final result = outcome.result;
       if (result == null) {
@@ -231,8 +237,6 @@ class _CaptureFlowState extends State<_CaptureFlow> {
         _result = result;
         _phase = _Phase.done;
       });
-    } on EnvelopeTooLargeException {
-      _fail(UploadFailure.tooLarge);
     } on AnnotationsLostException {
       if (!mounted) return;
       setState(() {
@@ -299,7 +303,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   /// Back to the editor after a failure that sending again cannot fix:
   /// the next send seals a new report.
   void _editAgain() => setState(() {
-    _sealed = null;
+    _shipment.sealed = null;
     _failure = null;
     _drawingLost = false;
     _phase = _Phase.editing;
@@ -361,7 +365,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   );
 
   Widget _message({required Widget child, required String text}) => Center(
-    child: Padding(
+    child: SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -385,7 +389,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
             const Center(
               child: CircleAvatar(
                 radius: 36,
-                backgroundColor: Color(0x268DB2EC),
+                backgroundColor: FlowTokens.accentTint,
                 child: Icon(Icons.check, size: 38, color: FlowColors.accent),
               ),
             ),
@@ -439,8 +443,10 @@ class _CaptureFlowState extends State<_CaptureFlow> {
         failure != UploadFailure.planLimit &&
         failure != UploadFailure.suspended &&
         failure != UploadFailure.invalidKey;
+    // Scrolls: at 200 % text on a small phone the message and its buttons
+    // are taller than the screen.
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

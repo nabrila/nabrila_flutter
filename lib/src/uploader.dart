@@ -8,20 +8,9 @@ import 'package:http/http.dart' as http;
 
 import 'envelope.dart';
 import 'manifest.dart' show sdkVersion;
-import 'report_status.dart';
+import 'report_types.dart';
 
-/// Why an upload failed. The UI maps each one to a message for the tester.
-enum UploadFailure {
-  invalidKey,
-  suspended,
-  tooLarge,
-  quota,
-  planLimit,
-  rateLimited,
-  badEnvelope,
-  network,
-  server,
-}
+export 'report_types.dart' show UploadFailure, UploadResult;
 
 class UploadException implements Exception {
   UploadException(
@@ -56,35 +45,6 @@ class UploadException implements Exception {
 
   @override
   String toString() => 'UploadException($failure, $statusCode)';
-}
-
-class UploadResult {
-  UploadResult({
-    required this.id,
-    required this.link,
-    required this.expiresAt,
-    required this.keyStoredOnServer,
-    required this.keyCustodyFailed,
-    this.keyToken,
-  });
-
-  final String id;
-
-  /// `https://nabrila.com/r/<id>#k=<key>`. The key never reaches the server
-  /// on the free plan.
-  final String link;
-  final String? expiresAt;
-
-  /// True when the plan keeps the key (`keyCustody: "server"`) and it was stored.
-  final bool keyStoredOnServer;
-
-  /// True when the plan keeps the key but the second step failed. The link
-  /// still opens the report.
-  final bool keyCustodyFailed;
-
-  /// The one-time permission the server gave this upload to store its key
-  /// (`keyToken` of the `201`), kept for a later retry of the key.
-  final String? keyToken;
 }
 
 /// Header that proves a key upload belongs to the report it names.
@@ -129,14 +89,6 @@ Future<UploadResult> uploadReport({
     total ?? uploadTimeout(sealed.envelope.length),
     idle: idle,
     ceiling: ceiling,
-    // Lets whoever holds the link tell the tester later what became of
-    // the report, without the server ever seeing the key.
-    headers: {
-      statusHashHeader: await statusHashOf(sealed.key),
-      // Only the phone can answer later whether the fix works (D34).
-      if (sealed.verdictSecret != null)
-        verdictHashHeader: await verdictHashOf(sealed.verdictSecret!),
-    },
   );
   if (response.statusCode != 201 && response.statusCode != 200) {
     throw _failure(response);
@@ -285,7 +237,11 @@ Future<http.Response> _send(
 
   total = Timer(timeout, check);
   var quiet = Timer(idle, cut);
+  var finished = false;
   void moved() {
+    // The body stream may still hand out a last chunk after the request
+    // ended; it must not start a timer nobody will cancel.
+    if (finished) return;
     sinceMove
       ..reset()
       ..start();
@@ -329,6 +285,7 @@ Future<http.Response> _send(
   } on Exception {
     throw UploadException(UploadFailure.network);
   } finally {
+    finished = true;
     total.cancel();
     quiet.cancel();
     cut();

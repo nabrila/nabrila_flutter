@@ -4,14 +4,16 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
+import 'background.dart';
 import 'delivery.dart';
 import 'events.dart';
+import 'events_store.dart';
+import 'guard.dart';
 import 'manifest.dart';
 import 'redaction.dart';
 import 'remote_config.dart';
-import 'report_status.dart';
+import 'loop_store.dart';
 import 'replay/replay_recorder.dart';
 
 const String defaultEndpoint = 'https://nabrila.com';
@@ -48,12 +50,27 @@ class NabrilaRuntime {
     this._storageDir,
     this.keepKeyOnDevice = false,
   }) : endpoint = _trimSlash(endpoint),
-       client = client ?? sdkHttpClient(),
+       client = client ?? debugClientFactory?.call() ?? sdkHttpClient(),
        _clock = clock ?? _MonotonicClock().now,
        _wallClock = clock ?? DateTime.now;
 
-  /// The enabled runtime, or null while the SDK is off. Not exported.
-  static NabrilaRuntime? current;
+  static NabrilaRuntime? _current;
+
+  /// The client of a runtime made without one, for tests: the config the
+  /// scope asks for after the first frame must never reach a real server.
+  @visibleForTesting
+  static http.Client Function()? debugClientFactory;
+
+  /// The enabled runtime, or null while the SDK is off, also when it turned
+  /// itself off after internal errors or by the remote switch ([SdkGuard]).
+  /// Not exported.
+  static NabrilaRuntime? get current => SdkGuard.isOff ? null : _current;
+
+  static set current(NabrilaRuntime? runtime) => _current = runtime;
+
+  /// The runtime that was started, even if the SDK is off now: whoever has
+  /// to let go of what it started (the scope) reads it here.
+  static NabrilaRuntime? get installed => _current;
 
   final String appKey;
   final String endpoint;
@@ -78,6 +95,10 @@ class NabrilaRuntime {
   /// Whether shaking the phone opens the capture flow.
   bool shake = true;
 
+  /// False when the remote switch turned the network capture off
+  /// (`sdk.network` of the config): no HTTP call is recorded.
+  bool captureNetwork = true;
+
   /// Sends reports and keeps the ones that could not go out yet.
   late final ReportDelivery delivery = ReportDelivery(
     client: client,
@@ -86,11 +107,10 @@ class NabrilaRuntime {
     clock: _wallClock,
     storageDir: _storageDir,
     keepKeyOnDevice: keepKeyOnDevice,
-    onSent: (result, key, endpoint, appKey, verdictSecret) => unawaited(
-      loop.remember(
+    onSent: (result, key, endpoint, appKey) => unawaited(
+      sent.remember(
         id: result.id,
         key: key,
-        verdictSecret: verdictSecret,
         endpoint: endpoint,
         appKey: appKey,
         expiresAt: result.expiresAt,
@@ -98,24 +118,11 @@ class NabrilaRuntime {
     ),
   );
 
-  /// What the team said about the reports this phone sent.
-  late final ReportLoop loop = ReportLoop(
-    client: client,
+  /// The reports this phone sent, kept on disk with their keys.
+  late final LoopStore sent = LoopStore(
     storageDir: _storageDir ?? defaultStorageDir,
     clock: _wallClock,
-    appVersion: _installedVersion,
   );
-
-  /// The version of the app installed now: when it reaches the one a fix
-  /// shipped in, the tester is asked whether it works.
-  static Future<AppVersion?> _installedVersion() async {
-    try {
-      final info = await PackageInfo.fromPlatform();
-      return (version: info.version, build: info.buildNumber);
-    } on Object {
-      return null;
-    }
-  }
 
   /// The remote replay switch.
   late final RemoteConfig config = RemoteConfig(
@@ -125,6 +132,14 @@ class NabrilaRuntime {
     storageDir: _storageDir ?? defaultStorageDir,
     clock: _wallClock,
   );
+
+  /// The last events on disk, written when the app goes to the background.
+  late final EventsStore stored = EventsStore(
+    _storageDir ?? defaultStorageDir,
+    clock: _wallClock,
+  );
+
+  int _writtenVersion = -1;
 
   /// Keeps the last moments as masked pictures; null when replay is off.
   ReplayRecorder? replay;
@@ -146,10 +161,33 @@ class NabrilaRuntime {
   void clearSession() {
     session++;
     buffer.clear();
+    unawaited(stored.delete());
     activeRoute = null;
     replay?.clear();
     _console.reset();
     _prints.reset();
+  }
+
+  /// Writes the events to disk (the app is going to the background). Does
+  /// nothing when there is nothing new since the last write. Never throws.
+  Future<void> persistEvents() async {
+    try {
+      if (buffer.length == 0 || buffer.version == _writtenVersion) return;
+      _writtenVersion = buffer.version;
+      await runInBackground(() => stored.save(buffer.snapshot()));
+    } on Object catch (e) {
+      _writtenVersion = -1;
+      debugPrint('nabrila: could not keep the events: $e');
+    }
+  }
+
+  /// Puts the events of the last run before the ones recorded so far, so the
+  /// next report carries them. A [clearSession] in between drops them.
+  Future<void> restoreEvents() async {
+    final startedIn = session;
+    final older = await stored.load();
+    if (older.isEmpty || startedIn != session) return;
+    buffer.restore(older);
   }
 
   /// Null coordinates for a tap inside a `NabrilaMask`.
@@ -233,6 +271,7 @@ class NabrilaRuntime {
     String? resBody,
     int? startedIn,
   }) {
+    if (!captureNetwork) return null;
     if (startedIn != null && startedIn != session) return null;
     try {
       final event = RecordedEvent.http(

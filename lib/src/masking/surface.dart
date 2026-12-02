@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../design_widgets.dart';
+import '../flow_tokens.g.dart';
 
 /// What is painted behind [element], found by walking up its ancestors until
 /// an opaque background shows up. Translucent ones are blended on top of it.
@@ -52,9 +53,9 @@ Color barColor(Color? text, Color? surface) {
 
 Color _guessSurface(Color? text) =>
     text != null && text.computeLuminance() > 0.5
-    ? const Color(0xFF111827)
-    : const Color(0xFFFFFFFF);
+    ? FlowTokens.maskDarkSurface
+    : FlowTokens.maskLightSurface;
 
 Color _guessInk(Color surface) => surface.computeLuminance() > 0.5
-    ? const Color(0xFF374151)
-    : const Color(0xFFE5E7EB);
+    ? FlowTokens.maskInkOnLight
+    : FlowTokens.maskInkOnDark;

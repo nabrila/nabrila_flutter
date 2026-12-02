@@ -14,7 +14,7 @@ import 'package:nabrila/dio.dart';
 import 'package:nabrila/nabrila.dart';
 import 'package:nabrila/src/capture.dart';
 import 'package:nabrila/src/clipboard.dart';
-import 'package:nabrila/src/native_channel.dart';
+import 'package:nabrila/src/native_api.g.dart';
 import 'package:nabrila/src/redaction.dart';
 import 'package:nabrila/src/runtime.dart';
 
@@ -208,24 +208,25 @@ void main() {
   testWidgets('the link goes to the sensitive copy with its key (CL-26)', (
     tester,
   ) async {
-    final calls = <MethodCall>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      nativeChannel,
-      (call) async {
-        calls.add(call);
-        return true;
+    final calls = <Object?>[];
+    final channel = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.nabrila.NabrilaNativeApi.copySensitive',
+      NabrilaNativeApi.pigeonChannelCodec,
+    );
+    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+      channel,
+      (message) async {
+        calls.add(message);
+        return <Object?>[true];
       },
     );
     addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        nativeChannel,
-        null,
-      ),
+      () => tester.binding.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<Object?>(channel, null),
     );
     const link = 'https://nabrila.com/r/abc#k=EBESExQVFhcYGRobHB0eHyAhIiMk';
     await copySecret(link);
-    expect(calls.single.method, 'copySensitive');
-    expect((calls.single.arguments as Map)['text'], link);
+    expect(calls.single, [link]);
   });
 
   test(

@@ -2,7 +2,7 @@ name: nabrila
 description: >-
   Bug reports from a tester's phone: annotated screenshot, taps, route, console
   and HTTP calls in one encrypted link. Copy it to Claude Code or Cursor.
-version: 0.3.10
+version: 0.4.0
 homepage: https://nabrila.com
 repository: https://github.com/nabrila/nabrila_flutter
 issue_tracker: https://github.com/nabrila/nabrila_flutter/issues
@@ -26,6 +26,7 @@ dependencies:
   dio: ^5.11.1
   http: ^1.6.0
   material_ui: ">=1.5.0 <2.0.0"
+  meta: ^1.16.0
   package_info_plus: ^10.2.2
   share_plus: ^13.3.1
 
@@ -34,6 +35,7 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: 6.0.0
   go_router: 18.1.4
+  pigeon: ^30.0.4
 
 flutter:
   plugin:

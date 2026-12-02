@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import 'flow_tokens.g.dart';
+
 /// Something the tester drew. Coordinates are normalized to `0..1` so the same
 /// drawing works on the on-screen canvas and on the exported PNG.
 sealed class Annotation {
@@ -23,9 +25,9 @@ class Block extends Annotation {
   final Rect rect;
 }
 
-const Color _strokeColor = Color(0xFFE5484D);
-const Color _haloColor = Color(0xFFFFFFFF);
-const Color _blockColor = Color(0xFF000000);
+const Color _strokeColor = FlowTokens.annotationStroke;
+const Color _haloColor = FlowTokens.annotationHalo;
+const Color _blockColor = FlowTokens.annotationBlock;
 
 /// Stroke width as a fraction of the image width.
 const double _strokeWidthFraction = 0.011;

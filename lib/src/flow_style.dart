@@ -2,29 +2,31 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'flow_tokens.g.dart';
+
 /// The colors of the report screens: Nabrila's dusk blue on night, the same
 /// ones the website uses. Blue is for acting; the orange is only the light
 /// of the spot a person points at.
 abstract final class FlowColors {
-  static const night900 = Color(0xFF121A2E);
-  static const night800 = Color(0xFF18223A);
-  static const night700 = Color(0xFF212C47);
-  static const night600 = Color(0xFF2A3654);
-  static const night500 = Color(0xFF3B4A6B);
-  static const ink = Color(0xFF0E1526);
-  static const text = Color(0xFFE6ECF7);
-  static const textSoft = Color(0xFFC3CDE0);
-  static const muted = Color(0xFF8A96B0);
-  static const accent = Color(0xFF8DB2EC);
-  static const light = Color(0xFFFF8A1F);
-  static const danger = Color(0xFFF09595);
+  static const night900 = FlowTokens.night900;
+  static const night800 = FlowTokens.night800;
+  static const night700 = FlowTokens.night700;
+  static const night600 = FlowTokens.night600;
+  static const night500 = FlowTokens.night500;
+  static const ink = FlowTokens.ink;
+  static const text = FlowTokens.text;
+  static const textSoft = FlowTokens.textSoft;
+  static const muted = FlowTokens.muted;
+  static const accent = FlowTokens.accent;
+  static const light = FlowTokens.light;
+  static const danger = FlowTokens.danger;
 }
 
 /// The theme of the report screens.
 ThemeData flowTheme() {
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: const Color(0xFF2F5AA8),
+        seedColor: FlowTokens.seed,
         brightness: Brightness.dark,
       ).copyWith(
         primary: FlowColors.accent,
@@ -53,16 +55,22 @@ ThemeData flowTheme() {
       selectedColor: FlowColors.accent,
       secondaryLabelStyle: TextStyle(
         color: FlowColors.ink,
-        fontWeight: FontWeight.w600,
+        fontWeight: FlowTokens.fontWeightChipLabel,
       ),
       checkmarkColor: FlowColors.ink,
       showCheckmark: true,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(64, 48),
+        minimumSize: const Size(
+          FlowTokens.sizeButtonMinWidth,
+          FlowTokens.sizeButtonMinHeight,
+        ),
         shape: const StadiumBorder(),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(
+          fontSize: FlowTokens.fontSizeButton,
+          fontWeight: FlowTokens.fontWeightButton,
+        ),
       ),
     ),
   );
@@ -74,7 +82,7 @@ class Glass extends StatelessWidget {
   const Glass({
     super.key,
     required this.child,
-    this.radius = 24,
+    this.radius = FlowTokens.radiusGlass,
     this.padding = EdgeInsets.zero,
   });
 
@@ -90,21 +98,26 @@ class Glass extends StatelessWidget {
         borderRadius: shape,
         boxShadow: const [
           BoxShadow(
-            color: Color(0x40000000),
-            blurRadius: 18,
-            offset: Offset(0, 6),
+            color: FlowTokens.glassShadow,
+            blurRadius: FlowTokens.spaceGlassShadowBlur,
+            offset: Offset(0, FlowTokens.spaceGlassShadowOffsetY),
           ),
         ],
       ),
       child: ClipRRect(
         borderRadius: shape,
         child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          filter: ui.ImageFilter.blur(
+            sigmaX: FlowTokens.spaceGlassBlur,
+            sigmaY: FlowTokens.spaceGlassBlur,
+          ),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: FlowColors.night900.withValues(alpha: 0.74),
+              color: FlowColors.night900.withValues(
+                alpha: FlowTokens.alphaGlassFill,
+              ),
               borderRadius: shape,
-              border: Border.all(color: const Color(0x24FFFFFF)),
+              border: Border.all(color: FlowTokens.glassBorder),
             ),
             child: Padding(padding: padding, child: child),
           ),
@@ -134,15 +147,17 @@ class RoundButton extends StatelessWidget {
     final button = IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
-      icon: Icon(icon, size: 22),
+      icon: Icon(icon, size: FlowTokens.sizeRoundButtonIcon),
       color: FlowColors.text,
       style: IconButton.styleFrom(
-        fixedSize: const Size(44, 44),
+        fixedSize: const Size.square(FlowTokens.sizeRoundButton),
         backgroundColor: glass ? null : FlowColors.night800,
         side: glass ? null : const BorderSide(color: FlowColors.night600),
       ),
     );
-    return glass ? Glass(radius: 22, child: button) : button;
+    return glass
+        ? Glass(radius: FlowTokens.radiusRoundButton, child: button)
+        : button;
   }
 }
 
@@ -160,13 +175,17 @@ class StepDots extends StatelessWidget {
       children: [
         for (var i = 0; i < count; i++)
           AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            margin: const EdgeInsets.symmetric(horizontal: 3),
-            width: i == step ? 20 : 7,
-            height: 7,
+            duration: FlowTokens.durationStepDot,
+            margin: const EdgeInsets.symmetric(
+              horizontal: FlowTokens.spaceStepDotGap,
+            ),
+            width: i == step
+                ? FlowTokens.spaceStepDotActive
+                : FlowTokens.spaceStepDot,
+            height: FlowTokens.spaceStepDot,
             decoration: BoxDecoration(
               color: i == step ? FlowColors.accent : FlowColors.night500,
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(FlowTokens.radiusStepDot),
             ),
           ),
       ],

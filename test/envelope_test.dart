@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -35,6 +36,40 @@ void main() {
     expect(a.key, isNot(b.key));
     expect(a.envelope.sublist(6, 18), isNot(b.envelope.sublist(6, 18)));
   });
+
+  test('an injected Random gives a key and IV that open the report', () async {
+    final sealed = await sealReport(
+      manifest: manifest,
+      png: png,
+      random: Random(42),
+    );
+    final again = await sealReport(
+      manifest: manifest,
+      png: png,
+      random: Random(42),
+    );
+    // Same random source, same key, IV and bytes: sealing off the UI isolate
+    // changes nothing in the envelope.
+    expect(sealed.key, again.key);
+    expect(sealed.envelope, again.envelope);
+    final opened = await openEnvelope(sealed.envelope, sealed.key);
+    expect(opened.manifest, manifest);
+    expect(opened.png, png);
+  });
+
+  test(
+    'a manifest the isolate cannot receive is sealed here instead',
+    () async {
+      final port = ReceivePort();
+      addTearDown(port.close);
+      // `toJson` makes it valid JSON; the port inside cannot cross isolates.
+      final odd = {...manifest, 'odd': _Unsendable(port)};
+      final sealed = await sealReport(manifest: odd, png: png);
+      final opened = await openEnvelope(sealed.envelope, sealed.key);
+      expect(opened.manifest, {...manifest, 'odd': 'ok'});
+      expect(opened.png, png);
+    },
+  );
 
   test('a report without a picture still opens', () async {
     final sealed = await sealReport(manifest: manifest, png: null);
@@ -75,4 +110,12 @@ void main() {
       'https://nabrila.com/r/abc_DEF-123#k=EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8',
     );
   });
+}
+
+class _Unsendable {
+  _Unsendable(this.port);
+
+  final ReceivePort port;
+
+  String toJson() => 'ok';
 }

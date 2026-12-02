@@ -3,11 +3,13 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import '../flow_tokens.g.dart';
+
 /// Neutral block on light surfaces.
-const Color lightPlaceholder = Color(0xFFE5E7EB);
+const Color lightPlaceholder = FlowTokens.maskLightPlaceholder;
 
 /// Neutral block on dark surfaces.
-const Color darkPlaceholder = Color(0xFF374151);
+const Color darkPlaceholder = FlowTokens.maskDarkPlaceholder;
 
 /// One opaque shape that hides private content, in the boundary's logical
 /// pixels. The screenshot and the replay paint the same shapes.
@@ -36,7 +38,7 @@ class MaskShape {
 
 /// Neutral color for placeholders over [surface].
 Color placeholderOn(Color? surface) =>
-    (surface ?? const Color(0xFFFFFFFF)).computeLuminance() < 0.4
+    (surface ?? FlowTokens.maskLightSurface).computeLuminance() < 0.4
     ? darkPlaceholder
     : lightPlaceholder;
 

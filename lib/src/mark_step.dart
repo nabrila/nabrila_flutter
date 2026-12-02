@@ -5,6 +5,7 @@ import 'annotations.dart';
 import 'capture.dart';
 import 'element_locator.dart';
 import 'flow_style.dart';
+import 'flow_tokens.g.dart';
 import 'l10n.dart';
 import 'report_details.dart';
 
@@ -234,7 +235,7 @@ class _Tools extends StatelessWidget {
           width: 1,
           height: 26,
           margin: const EdgeInsets.symmetric(horizontal: 8),
-          color: const Color(0x33FFFFFF),
+          color: FlowTokens.chromeDivider,
         ),
         IconButton(
           tooltip: strings.undo,

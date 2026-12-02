@@ -1,3 +1,44 @@
+## 0.4.0
+
+- An error inside the SDK never reaches the app. Every entry point of the
+  SDK catches its own errors, and after the fifth one the SDK turns itself
+  off until the app restarts; the app keeps running as if Nabrila were not
+  there.
+- The Nabrila team can turn the SDK off from the server for an SDK version
+  or a network that misbehaves, without a new build of the app. A phone
+  with the SDK off still asks the server once in a while, so it comes back
+  on by itself.
+- The replay adapts to the phone. It records at a smaller size and half the
+  frame rate in power saving mode or when the phone warms up, slows down
+  when a frame takes too long to take, and pauses on low memory, a very hot
+  phone or less than 200 MB of free disk.
+- The last events (taps, logs and calls) are saved when the app goes to the
+  background and come back when it returns within 6 hours, so a report sent
+  after the system closed the app still shows what happened before.
+- The SDK starts after the app's first frame, so it adds nothing to the time
+  the app takes to show its first screen.
+- Reports waiting to be sent take at most 10 MiB on the phone, and retries
+  are spread over time, so many phones never retry at the same second.
+- The report screens fit small phones, large fonts and right-to-left
+  languages.
+- Nothing changes for the app. The Kotlin and Swift encoders and the shake rule moved to a native core shared with other Nabrila SDKs (package `com.nabrila.core`), which also gains a native NBR1 sealer and an outbox folder helper that Flutter does not use yet.
+- No visible change. The texts and the design tokens of the report screens
+  now come from shared JSON files, so the React Native SDK uses the same ones.
+- Nothing changes for the app. Inside the package, the Dart and native sides
+  now talk through a typed contract (Pigeon) instead of a string-keyed
+  channel, so a mistake in a name or a type is caught at build time. The
+  order of sealing, saving and sending a report moved out of the capture
+  screen into `ReportDelivery.send`, which has its own tests, and the
+  largest files were split by job.
+- Sealing a report no longer freezes the screen. The compression and the
+  encryption of a report with a large replay (about 2 MB) took 115 to
+  167 ms on the app's isolate; they now run on a short-lived isolate, so
+  no frame is dropped. The report is byte for byte the same format.
+- Removed the code that asked the server for the status of sent reports:
+  the panel no longer sets statuses, so it never had anything to show. The
+  upload no longer sends the `X-Nabrila-Status` and `X-Nabrila-Verdict`
+  headers. The public API does not change.
+
 ## 0.3.10
 
 - With `captureBodies`, a large body that is not JSON (base64, a padded

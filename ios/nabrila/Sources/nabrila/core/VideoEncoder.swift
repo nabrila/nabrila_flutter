@@ -1,27 +1,25 @@
 import AVFoundation
 import CoreGraphics
-import Flutter
 import ImageIO
 import VideoToolbox
 
 /// Turns the kept replay frames into one H.264 video when a report is sent.
-/// Not thread-safe: the plugin calls it from one serial queue.
+/// Not thread-safe: each SDK calls it from one serial queue.
 enum VideoEncoder {
   private static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
-  /// `{frames: [jpeg], times: [ms from the first frame], width, height,
-  /// bitrate, quality}` → MP4 bytes, one H.264 sample per frame at its time.
+  /// `frames` (JPEGs) at `times` (ms from the first frame) → MP4 bytes, one
+  /// H.264 sample per frame at its time.
   /// A constant quality is used where the encoder supports it (measured on
   /// a real 20-frame flow: 63 KB with sharp text, against 134 KB at the
   /// 40 kbps fallback; below that, text softens). iPhones usually take the
   /// bitrate path. The keyframe interval barely changes the size.
-  static func encode(_ args: [String: Any]) -> Any? {
-    guard let frames = args["frames"] as? [FlutterStandardTypedData],
-      let times = args["times"] as? [Int], frames.count == times.count, !frames.isEmpty,
-      let rawWidth = args["width"] as? Int, let rawHeight = args["height"] as? Int,
-      let bitrate = args["bitrate"] as? Int, let quality = args["quality"] as? Double
-    else {
-      return FlutterError(code: "video_args", message: nil, details: nil)
+  static func encode(
+    frames: [Data], times: [Int], width rawWidth: Int, height rawHeight: Int,
+    bitrate: Int, quality: Double
+  ) throws -> Data {
+    guard frames.count == times.count, !frames.isEmpty else {
+      throw NativeError(code: "video_args")
     }
     // Sides that are multiples of 16: H.264 works in 16-pixel blocks and
     // other sides leave a colored edge in some players. The frame is
@@ -33,7 +31,7 @@ enum VideoEncoder {
     defer { try? FileManager.default.removeItem(at: url) }
 
     guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else {
-      return FlutterError(code: "video_writer", message: nil, details: nil)
+      throw NativeError(code: "video_writer")
     }
     var compression: [String: Any] = [
       AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
@@ -63,11 +61,11 @@ enum VideoEncoder {
         kCVPixelBufferHeightKey as String: height,
       ])
     guard writer.canAdd(input) else {
-      return FlutterError(code: "video_input", message: nil, details: nil)
+      throw NativeError(code: "video_input")
     }
     writer.add(input)
     guard writer.startWriting() else {
-      return FlutterError(code: "video_start", message: writer.error?.localizedDescription, details: nil)
+      throw NativeError(code: "video_start", message: writer.error?.localizedDescription)
     }
     writer.startSession(atSourceTime: .zero)
 
@@ -77,7 +75,7 @@ enum VideoEncoder {
       // Presentation times must strictly increase.
       if ms <= last { continue }
       guard let pool = adaptor.pixelBufferPool,
-        let image = decode(frame.data),
+        let image = decode(frame),
         let buffer = draw(image, pool: pool, width: width, height: height)
       else { continue }
       var waited = 0
@@ -97,10 +95,9 @@ enum VideoEncoder {
     writer.finishWriting { done.signal() }
     done.wait()
     guard writer.status == .completed, let data = try? Data(contentsOf: url) else {
-      return FlutterError(
-        code: "video_finish", message: writer.error?.localizedDescription, details: nil)
+      throw NativeError(code: "video_finish", message: writer.error?.localizedDescription)
     }
-    return FlutterStandardTypedData(bytes: data)
+    return data
   }
 
   /// Whether this device's H.264 encoder takes a constant quality. Asked

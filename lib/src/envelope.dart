@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
 import 'replay/replay_recorder.dart';
+import 'report_types.dart';
+
+export 'report_types.dart' show SealedReport;
 
 /// Hard cap for the whole `NBR1` file (architecture.md, section 3.4).
 const int maxEnvelopeBytes = 2097152;
@@ -23,19 +27,6 @@ class EnvelopeTooLargeException implements Exception {
 
   @override
   String toString() => 'EnvelopeTooLargeException: $bytes bytes';
-}
-
-/// Result of [sealReport]: the file to upload and the key that opens it.
-class SealedReport {
-  SealedReport({required this.envelope, required this.key, this.verdictSecret});
-
-  final Uint8List envelope;
-  final Uint8List key;
-
-  /// 32 random bytes that stay on the phone (D34): their hash goes with the
-  /// upload, and only whoever holds them can answer "does it work now?".
-  /// Never part of the link. Null for reports sealed before it existed.
-  final Uint8List? verdictSecret;
 }
 
 /// `[uint32_be json_length][json segment][png][replay…]`. The PNG and the
@@ -110,6 +101,10 @@ Future<Uint8List> sealPayload({
 /// one MP4 when the native encoder made it and it fits, else the newest
 /// single frames that fit. Either way the envelope stays under
 /// [maxEnvelopeBytes] and the report is never lost because of the replay.
+///
+/// The replay is packed here, on the app's isolate (it talks to the native
+/// side). The gzip and the pure-Dart AES-GCM, which would freeze the screen
+/// for over 100 ms on a 2 MB report, run on a short-lived isolate.
 Future<SealedReport> sealReport({
   required Map<String, Object?> manifest,
   required Uint8List? png,
@@ -130,21 +125,69 @@ Future<SealedReport> sealReport({
       };
     }
   }
-  final json = gzip.encode(utf8.encode(jsonEncode(manifest)));
-  final plain = buildPayload(Uint8List.fromList(json), png, blobs);
   final key = randomBytes(32, random);
   final iv = randomBytes(12, random);
-  final envelope = await sealPayload(
-    plain: plain,
+  final job = _SealJob(
+    manifest: manifest,
+    png: png,
+    blobs: blobs,
     key: key,
     iv: iv,
-    flags: flagGzipJson,
   );
-  return SealedReport(
-    envelope: envelope,
-    key: key,
-    verdictSecret: randomBytes(32, random),
-  );
+  _SealResult result;
+  try {
+    result = await Isolate.run(() => _seal(job), debugName: 'nabrila-seal');
+  } on Object {
+    // The isolate could not start or the job could not cross to it: seal
+    // here instead, so the report is never lost because of it.
+    result = await _seal(job);
+  }
+  final tooLarge = result.tooLarge;
+  if (tooLarge != null) throw EnvelopeTooLargeException(tooLarge);
+  return SealedReport(envelope: result.envelope!, key: key);
+}
+
+/// Plain data for [_seal]: only what can cross to another isolate.
+class _SealJob {
+  _SealJob({
+    required this.manifest,
+    required this.png,
+    required this.blobs,
+    required this.key,
+    required this.iv,
+  });
+
+  final Map<String, Object?> manifest;
+  final Uint8List? png;
+  final List<Uint8List> blobs;
+  final Uint8List key;
+  final Uint8List iv;
+}
+
+/// The envelope, or the size that was too large for [maxEnvelopeBytes].
+class _SealResult {
+  _SealResult.sealed(Uint8List this.envelope) : tooLarge = null;
+  _SealResult.large(int this.tooLarge) : envelope = null;
+
+  final Uint8List? envelope;
+  final int? tooLarge;
+}
+
+Future<_SealResult> _seal(_SealJob job) async {
+  final json = gzip.encode(utf8.encode(jsonEncode(job.manifest)));
+  final plain = buildPayload(Uint8List.fromList(json), job.png, job.blobs);
+  try {
+    return _SealResult.sealed(
+      await sealPayload(
+        plain: plain,
+        key: job.key,
+        iv: job.iv,
+        flags: flagGzipJson,
+      ),
+    );
+  } on EnvelopeTooLargeException catch (e) {
+    return _SealResult.large(e.bytes);
+  }
 }
 
 Future<({List<Uint8List> blobs, Map<String, Object?> meta})?> _packReplay(
@@ -166,14 +209,13 @@ Future<({List<Uint8List> blobs, Map<String, Object?> meta})?> _packReplay(
     video = null;
   }
   if (video != null) {
-    final last = video.frames.last;
     return (
       blobs: [video.bytes],
       meta: {
         'format': 'mp4',
         'bytes': video.bytes.length,
-        'width': last.width,
-        'height': last.height,
+        'width': video.width,
+        'height': video.height,
         // tMs: real time from the report origin; vMs: time in the video.
         'frames': [
           for (var i = 0; i < video.frames.length; i++)

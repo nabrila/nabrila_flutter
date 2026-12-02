@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'guard.dart';
 import 'redaction.dart';
 import 'runtime.dart';
 
@@ -31,58 +32,76 @@ class NabrilaHttpClient extends http.BaseClient {
     final runtime = NabrilaRuntime.current;
     if (runtime == null) return _inner.send(request);
 
-    final watch = Stopwatch()..start();
-    final session = runtime.session;
-    final reqBody = captureBodies ? _requestPreview(request) : null;
-    final reqHeaders = {
-      for (final e in request.headers.entries) e.key: [e.value],
-    };
+    // What the SDK prepares runs in the guard; the app's request and its
+    // answer (or its error) pass through untouched.
+    final start = SdkGuard.run('http.start', () {
+      final reqBody = captureBodies ? _requestPreview(request) : null;
+      final reqHeaders = {
+        for (final e in request.headers.entries) e.key: [e.value],
+      };
+      return (Stopwatch()..start(), runtime.session, reqBody, reqHeaders);
+    });
+    if (start == null) return _inner.send(request);
+    final (watch, session, reqBody, reqHeaders) = start;
 
     final http.StreamedResponse response;
     try {
       response = await _inner.send(request);
     } catch (_) {
-      runtime.recordHttp(
-        method: request.method,
-        url: request.url,
-        statusCode: null,
-        duration: watch.elapsed,
-        reqBytes: request.contentLength,
-        captureBodies: captureBodies,
-        reqHeaders: reqHeaders,
-        reqBody: reqBody,
-        startedIn: session,
+      SdkGuard.run(
+        'http.error',
+        () => runtime.recordHttp(
+          method: request.method,
+          url: request.url,
+          statusCode: null,
+          duration: watch.elapsed,
+          reqBytes: request.contentLength,
+          captureBodies: captureBodies,
+          reqHeaders: reqHeaders,
+          reqBody: reqBody,
+          startedIn: session,
+        ),
       );
       rethrow;
     }
 
-    final event = runtime.recordHttp(
-      method: request.method,
-      url: request.url,
-      statusCode: response.statusCode,
-      duration: watch.elapsed,
-      reqBytes: request.contentLength,
-      resBytes: response.contentLength,
-      captureBodies: captureBodies,
-      reqHeaders: reqHeaders,
-      resHeaders: {
-        for (final e in response.headers.entries) e.key: [e.value],
-      },
-      reqBody: reqBody,
-      startedIn: session,
+    final event = SdkGuard.run(
+      'http.response',
+      () => runtime.recordHttp(
+        method: request.method,
+        url: request.url,
+        statusCode: response.statusCode,
+        duration: watch.elapsed,
+        reqBytes: request.contentLength,
+        resBytes: response.contentLength,
+        captureBodies: captureBodies,
+        reqHeaders: reqHeaders,
+        resHeaders: {
+          for (final e in response.headers.entries) e.key: [e.value],
+        },
+        reqBody: reqBody,
+        startedIn: session,
+      ),
     );
     if (!captureBodies ||
         event == null ||
         !isTextContentType(response.headers['content-type'])) {
       return response;
     }
-    return _teed(response, (preview, total) {
-      runtime.completeHttp(
-        event,
-        resBody: utf8.decode(preview, allowMalformed: true),
-        resBytes: total,
-      );
-    });
+    return SdkGuard.run(
+          'http.body',
+          () => _teed(response, (preview, total) {
+            SdkGuard.run(
+              'http.body',
+              () => runtime.completeHttp(
+                event,
+                resBody: utf8.decode(preview, allowMalformed: true),
+                resBytes: total,
+              ),
+            );
+          }),
+        ) ??
+        response;
   }
 
   @override
@@ -119,15 +138,17 @@ http.StreamedResponse _teed(
   final stream = response.stream.transform(
     StreamTransformer<List<int>, List<int>>.fromHandlers(
       handleData: (chunk, sink) {
-        total += chunk.length;
-        final room = _maxPreviewBytes - preview.length;
-        if (room > 0) {
-          preview.add(chunk.length <= room ? chunk : chunk.sublist(0, room));
-        }
+        SdkGuard.run('http.chunk', () {
+          total += chunk.length;
+          final room = _maxPreviewBytes - preview.length;
+          if (room > 0) {
+            preview.add(chunk.length <= room ? chunk : chunk.sublist(0, room));
+          }
+        });
         sink.add(chunk);
       },
       handleDone: (sink) {
-        done(preview.takeBytes(), total);
+        SdkGuard.run('http.done', () => done(preview.takeBytes(), total));
         sink.close();
       },
     ),
