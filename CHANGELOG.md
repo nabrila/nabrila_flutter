@@ -1,3 +1,8 @@
+## 0.5.2
+
+- No change to the SDK itself: the tests of the capture flow no longer fail on a
+  slow runner, so the CI badge on this page reads passing again.
+
 ## 0.5.1
 
 - A password field is covered by a bar of the same width at any length: before,
