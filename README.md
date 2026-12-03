@@ -16,6 +16,10 @@ the screenshot, hides what is private and writes what happened. Your team gets
 a link with the screenshot, the taps before it, the screen they were on, the
 console and the server calls, and can paste it into a coding agent as is.
 
+Nabrila has SDKs for Flutter and React Native, and nothing for web or native
+apps. For React Native, see
+[nabrila-react-native](https://github.com/nabrila/nabrila-react-native).
+
 ## Quick start
 
 It takes three steps.
