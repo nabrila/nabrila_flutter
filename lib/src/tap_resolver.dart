@@ -78,8 +78,12 @@ TapTarget resolveTap(
   for (final object in hitPath) {
     final element = found[object];
     if (element == null) continue;
-    final hint = _hintFor(element, typeFallback);
+    final named = _hintFor(element, typeFallback);
+    final hint = named.hint;
     if (hint != null) return (hint: clip(hint, _maxHintLength), masked: false);
+    // Landed on a piece of the framework: the render objects further up
+    // would only name some unrelated screen, so the tap keeps its position.
+    if (named.internal) break;
   }
   return (hint: null, masked: false);
 }
@@ -89,15 +93,20 @@ TapTarget resolveTap(
 bool _isProtected(Widget widget) =>
     widget is NabrilaMask || isTextField(widget);
 
-String? _hintFor(Element start, bool typeFallback) {
+({String? hint, bool internal}) _hintFor(Element start, bool typeFallback) {
   String? label = _directLabel(start.widget);
-  if (label != null) return label;
+  if (label != null) return (hint: label, internal: false);
 
   String? fallback;
   String? actionable;
   var steps = 0;
+  // The tap landed on a piece of the framework (the dim layer of a dialog):
+  // no type name, only a label if one is found on the way up.
+  var internal = _isFrameworkInternal(start.widget);
   start.visitAncestorElements((ancestor) {
     final widget = ancestor.widget;
+    // A dialog's barrier is above the tap and says nothing about it.
+    if (_isBarrier(widget)) internal = true;
     label = _directLabel(widget);
     if (label == null && _isActionable(widget)) {
       label = firstText(ancestor);
@@ -115,11 +124,42 @@ String? _hintFor(Element start, bool typeFallback) {
       fallback = _typeName(widget);
     }
     steps++;
-    return label == null && actionable == null && steps < _maxAncestors;
+    return label == null &&
+        actionable == null &&
+        !internal &&
+        steps < _maxAncestors;
   });
-  if (label != null || !typeFallback) return label;
-  return actionable ?? fallback ?? _typeName(start.widget);
+  if (label != null || !typeFallback) return (hint: label, internal: false);
+  if (actionable != null) return (hint: actionable, internal: false);
+  if (internal) return (hint: null, internal: true);
+  return (hint: fallback ?? _typeName(start.widget), internal: false);
 }
+
+/// Types of Flutter that sit behind or around the app's screens (the dim
+/// layer of a dialog, the animation of a sheet) and are never what a person
+/// touched: a tap on them keeps only its position. By name, because the same widgets live in the framework and in the
+/// bundled Material and Cupertino packages.
+const Set<String> _frameworkInternals = {
+  'ModalBarrier',
+  'AnimatedModalBarrier',
+  'Scrim',
+  'AnimatedPhysicalModel',
+  'PhysicalModel',
+  'PhysicalShape',
+  'AnimatedOpacity',
+  'AnimatedDefaultTextStyle',
+  'FadeTransition',
+  'ScaleTransition',
+  'SlideTransition',
+};
+
+bool _isBarrier(Widget widget) => switch (_typeName(widget)) {
+  'ModalBarrier' || 'AnimatedModalBarrier' || 'Scrim' => true,
+  _ => false,
+};
+
+bool _isFrameworkInternal(Widget widget) =>
+    _frameworkInternals.contains(_typeName(widget));
 
 /// Widgets every button is built from: their names tell nothing.
 bool _isPlumbing(Widget widget) =>

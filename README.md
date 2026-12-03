@@ -7,9 +7,9 @@
 Bug reports from a tester's phone: annotated screenshot, taps, route, console
 and HTTP calls in one encrypted link. Copy it to Claude Code or Cursor.
 
-**[See an example report](https://nabrila.com/r/example)** ·
-[Docs](https://nabrila.com/docs) ·
-[Create your workspace](https://nabrila.com/login)
+**[See an example report](https://nabrila.com/en/r/example)** ·
+[Docs](https://nabrila.com/en/docs) ·
+[Create your workspace](https://nabrila.com/en/login)
 
 Whoever tests your app taps a floating button (or shakes the phone), draws on
 the screenshot, hides what is private and writes what happened. Your team gets
@@ -20,9 +20,9 @@ console and the server calls, and can paste it into a coding agent as is.
 
 It takes three steps.
 
-**1. Get your `appKey`.** Sign in at [nabrila.com](https://nabrila.com/login),
-create your workspace and register your app. The `appKey` (`nbr_...`) is
-shown once.
+**1. Get your `appKey`.** Sign in at [nabrila.com](https://nabrila.com/en/login),
+create your workspace and register your app. It takes about a minute and asks for
+no card. The `appKey` (`nbr_...`) is shown once.
 
 **2. Add the package and wrap your app.**
 
@@ -49,12 +49,18 @@ void main() {
 flutter build apk --dart-define=NABRILA_ENABLED=true
 ```
 
+To try it on your own device while developing:
+
+```sh
+flutter run --dart-define=NABRILA_ENABLED=true
+```
+
 That's it. Builds without the `--dart-define` (the one you ship to the stores)
 have no button, record nothing and upload nothing.
 
 Add `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)` and every report says
 which commit the build came from, so your coding agent can see
-[what changed since](https://nabrila.com/docs/coding-agents).
+[what changed since](https://nabrila.com/en/docs/coding-agents).
 
 Does your app already create its own binding or wrap itself in
 `runZonedGuarded` (Sentry, Crashlytics)? Hand both to `Nabrila.run` instead,
@@ -79,7 +85,7 @@ auto_route. It also records every HTTP call made through `dart:io`, which is
 what `package:http` and Dio use underneath: no client to wrap. It chains any
 `HttpOverrides.global` your app already sets.
 
-Each call keeps its method, sanitized URL, status, duration and size. To keep
+Each call keeps its method, URL (values of parameters with a sensitive name are covered), status, duration and size. To keep
 redacted headers and bodies too, wrap that client with `captureBodies: true`;
 the call is then recorded once, by the wrapper:
 
@@ -116,13 +122,13 @@ previous person's taps, logs or calls:
 Nabrila.clearSession();
 ```
 
-More in [Flutter SDK](https://nabrila.com/docs/flutter-sdk) and
-[Network requests](https://nabrila.com/docs/network).
+More in [Flutter SDK](https://nabrila.com/en/docs/flutter-sdk) and
+[Network requests](https://nabrila.com/en/docs/network).
 
 ## What a report carries
 
 The screenshot with the tester's drawings and note, and a short
-[replay](https://nabrila.com/docs/replay) of the moments before it, as video
+[replay](https://nabrila.com/en/docs/replay) of the moments before it, as video
 or pictures. The kind of report (something fails, looks wrong, shows wrong
 data, or an idea) and the element the tester pointed at, with its file and
 line in debug builds.
@@ -130,14 +136,14 @@ line in debug builds.
 The last 150 events: route changes, taps with what was touched, `print` and
 `debugPrint` output (a multi-line print is one event), Flutter and platform
 errors, and HTTP calls (method, URL, status, duration and size). Also your app name and version, OS, screen size,
-text scale and locale. Before sending, the tester sees everything the report
+text scale and locale. Before sending, the tester sees a summary of what the report
 carries.
 
 It is a report for anything a person notices, not only crashes. If the
 connection drops, it waits on the phone and goes out later, with no
-duplicates ([Report delivery](https://nabrila.com/docs/delivery)). Follow-up
+duplicates ([Report delivery](https://nabrila.com/en/docs/delivery)). Follow-up
 lives in your tracker: the viewer exports the report as a Linear or GitHub
-issue ([Viewer](https://nabrila.com/docs/viewer#export)).
+issue ([Viewer](https://nabrila.com/en/docs/viewer#export)).
 
 ## Privacy and encryption
 
@@ -146,8 +152,9 @@ On the Free plan the key travels only in the link's `#k=` fragment, which
 browsers never send to a server, so Nabrila cannot read your reports. Anyone
 with the whole link can, so share it where you trust the audience.
 
-Text fields are never read: their value leaves the screenshot and the replay
-as a row of dots per line, on the field's own background and in the text's
+Text field values are masked in the screenshot and replay and never copied
+into the report. They can still appear in URLs, logs or request bodies your app
+itself sends. In the screenshot and the replay a text field becomes a row of dots per line, on the field's own background and in the text's
 color (the label, border and hint stay; a password gets dots of fixed width). Wrap anything else private in `NabrilaMask` and its text
 and images are covered the same way while the card around them stays visible;
 anything it cannot be sure about (`CustomPaint`, `Texture`, native views) is
@@ -160,8 +167,8 @@ NabrilaMask(child: CardNumberView())
 
 Request headers and bodies stay out unless you pass `captureBodies: true`,
 and even then tokens, cookies and passwords are replaced by `[REDACTED]`.
-Only text bodies (JSON, forms, XML, plain text) are previewed, up to 64 KB;
-files and images go out untouched and responses still stream. Console lines
+Only text bodies (JSON, forms, XML, plain text) are previewed, read up to 64 KB, and the preview is cut at 8000
+characters; files and images go out untouched and responses still stream. Console lines
 are redacted the same way.
 
 On paid plans the server keeps the key so your team can open reports from
@@ -170,7 +177,7 @@ the inbox. To keep it on the phone whatever the plan says, start with
 link. Reports go only to an `https://` endpoint.
 The SDK collects no device identifiers, advertising IDs, device model,
 location or contacts. For the Google Play and App Store forms, see
-[What data it sends](https://nabrila.com/docs/data-collected).
+[What data it sends](https://nabrila.com/en/docs/data-collected).
 
 ## Platforms
 
@@ -190,16 +197,16 @@ Native views (maps, WebView, video, ads, camera) show up blank, and the SDK
 marks them so a blank area is not mistaken for a bug. Only `print` and
 `debugPrint` reach the console, not `dart:developer.log`. Reports go out
 while the app is open, with no background upload. Every limit is in
-[Known limits](https://nabrila.com/docs/limits).
+[Known limits](https://nabrila.com/en/docs/limits).
 
 ## Learn more
 
-- [Quickstart](https://nabrila.com/docs/quickstart): from zero to your first
+- [Quickstart](https://nabrila.com/en/docs/quickstart): from zero to your first
   report.
-- [Hide private data](https://nabrila.com/docs/masking) and
-  [Encryption and keys](https://nabrila.com/docs/security), with the `NBR1`
+- [Hide private data](https://nabrila.com/en/docs/masking) and
+  [Encryption and keys](https://nabrila.com/en/docs/security), with the `NBR1`
   envelope format.
-- [Open in your agent](https://nabrila.com/docs/coding-agents): Claude Code,
+- [Open in your agent](https://nabrila.com/en/docs/coding-agents): Claude Code,
   Cursor and the local MCP server.
 - Questions: support@nabrila.com.
   [Issues](https://github.com/nabrila/nabrila_flutter/issues) are welcome.
@@ -212,10 +219,8 @@ is typed with [Pigeon](https://pub.dev/packages/pigeon) in
 Swift bindings with `./tool/generate_pigeon.sh` and commit the three
 `NativeApi.g.*` / `native_api.g.dart` files.
 
-The texts (`es`, `en`, `pt`) and the design tokens of the report screens live in
-`packages/sdk-strings/*.json`. After editing them, run
-`node scripts/gen-sdk-strings.mjs` and commit the generated `l10n.g.dart` and
-`flow_tokens.g.dart`.
+The texts and design tokens of the report screens are generated from the main
+Nabrila repository. Don't edit `l10n.g.dart` or `flow_tokens.g.dart` by hand.
 
 ## License
 

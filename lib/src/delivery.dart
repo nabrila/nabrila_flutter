@@ -254,19 +254,46 @@ class ReportDelivery {
 }
 
 /// The app's private folder that is never purged and never backed up
-/// (`ios/` and `android/` of this package), or a temporary folder where the
-/// native side is missing.
+/// (`ios/` and `android/` of this package), or, where the native side is
+/// missing (desktop, tests), the user's application support folder. Never
+/// the shared temporary folder: reports and their keys wait there.
 Future<Directory?> defaultStorageDir() async {
   try {
     final path = await nativeApi.storageDir();
     if (path != null) return Directory(path);
   } on PlatformException {
     // Desktop, tests or a native side that refuses: falls through to the
-    // temporary folder.
+    // application support folder.
+  } on MissingPluginException {
+    // Same.
   }
   try {
-    return Directory('${Directory.systemTemp.path}/nabrila-outbox');
+    return desktopStorageDir(Platform.environment, Platform.operatingSystem);
   } on Object {
     return null;
   }
+}
+
+/// The per-user application support folder of a desktop system, from its
+/// environment, or null when there is none (the reports then wait only in
+/// memory). Public for tests.
+Directory? desktopStorageDir(Map<String, String> env, String os) {
+  String? set(String key) {
+    final value = env[key];
+    return value == null || value.isEmpty ? null : value;
+  }
+
+  final String? base;
+  switch (os) {
+    case 'macos':
+      final home = set('HOME');
+      base = home == null ? null : '$home/Library/Application Support';
+    case 'windows':
+      base = set('LOCALAPPDATA') ?? set('APPDATA');
+    default:
+      final home = set('HOME');
+      base =
+          set('XDG_DATA_HOME') ?? (home == null ? null : '$home/.local/share');
+  }
+  return base == null ? null : Directory('$base/nabrila-outbox');
 }

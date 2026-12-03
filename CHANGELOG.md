@@ -1,3 +1,14 @@
+## 0.5.1
+
+- A password field is covered by a bar of the same width at any length: before,
+  a password wider than the bar was covered by a longer one, so its length
+  showed. The part the bar does not reach is wiped with the field's surface.
+- The outbox, the sent links and the saved events live in the application
+  support folder of the user on desktop (and in tests), not in the shared
+  temporary folder. Phones keep using their private native folder.
+- A tap on the dim layer of a dialog is no longer named `ModalBarrier`,
+  `Scrim` or `AnimatedPhysicalModel`: it keeps only its position.
+
 ## 0.5.0
 
 - Screens and calls show up in reports with nothing to set up. The SDK finds

@@ -290,6 +290,33 @@ void main() {
     }
   });
 
+  testWidgets('obscured field: a short and a long password get the same bar', (
+    tester,
+  ) async {
+    // At 14 pt three characters are narrower than the bar and forty are
+    // wider: the width must never follow the text.
+    final widths = <String, List<double>>{};
+    for (final length in [3, 40]) {
+      final key = GlobalKey();
+      final controller = TextEditingController(text: 'x' * length);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_scene(key, _field(controller, obscure: true)));
+      for (final MapEntry(key: name, value: shot) in (await _both(
+        tester,
+        key,
+      )).entries) {
+        final bar = shot.find(const Color(0xFF26FF26), tol: 3);
+        expect(bar.count, greaterThan(0), reason: '$name $length');
+        (widths[name] ??= []).add(bar.box.width);
+      }
+    }
+    for (final w in widths.values) {
+      expect(w[0], w[1]);
+      expect(w[0], greaterThanOrEqualTo(64));
+      expect(w[0], lessThan(84));
+    }
+  });
+
   testWidgets('a long obscured value is covered wherever it shows', (
     tester,
   ) async {

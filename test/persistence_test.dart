@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:nabrila/nabrila.dart';
+import 'package:nabrila/src/delivery.dart' show defaultStorageDir;
 import 'package:nabrila/src/events.dart';
 import 'package:nabrila/src/events_store.dart';
 import 'package:nabrila/src/guard.dart';
@@ -208,9 +209,9 @@ void main() {
     });
 
     test('a build with enabled false deletes the file', () async {
-      final saved = File(
-        '${Directory.systemTemp.path}/nabrila-outbox/session/events.json',
-      );
+      // Where the SDK keeps its files when there is no native side.
+      final base = (await defaultStorageDir())!;
+      final saved = File('${base.path}/session/events.json');
       saved
         ..createSync(recursive: true)
         ..writeAsStringSync('{}');

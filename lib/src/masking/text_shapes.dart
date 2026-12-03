@@ -131,9 +131,30 @@ List<MaskShape>? _bars(
   for (final line in lines) {
     var clipped = line.intersect(view);
     if (clipped.width < 0 || clipped.height < 0) continue;
+    // Text wider than the bar over a surface that cannot be read stays under
+    // an opaque bar that covers it all: nothing else can hide its dots.
+    final unreadable = surface == null;
     if (fixedWidth != null) {
       final want = math.min(fixedWidth, view.width);
-      if (clipped.width < want) {
+      if (clipped.width > want && !unreadable) {
+        // The dots of the part the bar does not reach must go too, but not
+        // under a bigger bar that would show how long the password is: the
+        // whole line is wiped with its surface (an invisible shape) and the
+        // fixed bar is drawn on top.
+        final wiped = placeIn(box, boundary, clipped);
+        if (wiped == null) return null;
+        final wide = Rect.fromLTRB(
+          wiped.left - line.height * 0.12,
+          wiped.top - 1,
+          wiped.right + line.height * 0.12,
+          wiped.bottom + 1,
+        );
+        if (wide.overlaps(bounds)) {
+          shapes.add(MaskShape.text(wide, surface, surface));
+        }
+      }
+      if (clipped.width <= want || !unreadable) {
+        // Exactly [want], so the bar never follows the text.
         clipped = direction == TextDirection.rtl
             ? Rect.fromLTRB(
                 math.max(0, clipped.right - want),

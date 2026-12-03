@@ -47,14 +47,18 @@ Future<Directory?> Function() _freshOutbox() {
   return () async => dir;
 }
 
-/// Pumps real time until [done] or about [tries] × 50 ms pass.
+/// Pumps real time until [done] or [timeout] passes. Time, not a count of
+/// pumps: on a slow runner each pump takes longer, and a send that seals on
+/// another isolate or waits out its quick retries (about 5 s in all) must
+/// not be cut short.
 Future<void> _until(
   WidgetTester tester,
   bool Function() done, {
-  int tries = 40,
+  Duration timeout = const Duration(seconds: 30),
 }) async {
   await tester.runAsync(() async {
-    for (var i = 0; i < tries && !done(); i++) {
+    final clock = Stopwatch()..start();
+    while (clock.elapsed < timeout && !done()) {
       await tester.pump();
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
@@ -336,7 +340,6 @@ void main() {
     await _until(
       tester,
       () => find.textContaining('saved on this phone').evaluate().isNotEmpty,
-      tries: 120,
     );
     expect(posts, 3);
     expect(find.textContaining('No connection'), findsOneWidget);
@@ -359,6 +362,9 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Close'));
     await tester.pump();
     expect(find.text('A saved report was sent.'), findsNothing);
+    // The screen finder times its rescans with a real stopwatch; on a busy
+    // machine a second may pass between frames and it queues one more scan.
+    await tester.pump(Duration.zero);
     runtime.delivery.dispose();
   });
 

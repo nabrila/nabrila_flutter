@@ -20,7 +20,9 @@ Widget _app() => NabrilaScope(
 
 Future<void> _until(WidgetTester tester, bool Function() done) async {
   await tester.runAsync(() async {
-    for (var i = 0; i < 150 && !done(); i++) {
+    // By time, not by count: a slow runner takes longer on each pump.
+    final clock = Stopwatch()..start();
+    while (clock.elapsed < const Duration(seconds: 30) && !done()) {
       await tester.pump();
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
