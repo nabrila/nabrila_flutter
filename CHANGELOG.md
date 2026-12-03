@@ -1,3 +1,28 @@
+## 0.5.0
+
+- Screens and calls show up in reports with nothing to set up. The SDK finds
+  the screen on view by itself, with `MaterialApp`, `CupertinoApp`,
+  go_router (shell tabs included) or auto_route, so
+  `navigatorObservers: [Nabrila.navigatorObserver]` is no longer needed.
+  It also records every HTTP call made through `dart:io` (`package:http`
+  and Dio included) by chaining `HttpOverrides.global`, so
+  `NabrilaHttpClient` and `NabrilaDioInterceptor` are needed only for
+  `captureBodies` or for a client that does not use `dart:io`. An
+  `HttpOverrides` the app already has keeps creating its clients, also when
+  the app sets it later. Images that load fine are left out, so they never
+  push the app's calls out of the report. Nothing changes for an app that
+  already passes the observer or wraps its clients: each screen and each
+  call is still recorded once. `Nabrila.run(network: false)` leaves
+  `HttpOverrides` alone. When another library also puts itself first on
+  every frame, the SDK stops after three turns and stays behind it; a
+  method of `HttpClient` the SDK does not know yet (a newer Dart) takes the
+  hook out until the next start.
+- A new screen after a report goes out: a check that draws itself with the
+  light of the firefly beside it, the link copied on its own (marked as
+  sensitive, as before) and one action, Share. The link is no longer shown,
+  not even cut; when the clipboard refuses it, Copy link comes back. Still
+  when the phone asks for less motion.
+
 ## 0.4.0
 
 - An error inside the SDK never reaches the app. Every entry point of the

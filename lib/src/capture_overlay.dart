@@ -1,15 +1,13 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
 
 import 'annotation_canvas.dart';
 import 'annotations.dart';
 import 'capture.dart';
-import 'clipboard.dart';
 import 'describe_step.dart';
+import 'done_step.dart';
 import 'element_locator.dart';
 import 'envelope.dart';
 import 'flow_style.dart';
-import 'flow_tokens.g.dart';
 import 'l10n.dart';
 import 'manifest.dart';
 import 'mark_step.dart';
@@ -132,7 +130,6 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   UploadResult? _result;
   UploadFailure? _failure;
   bool _saved = false;
-  bool _copied = false;
 
   /// The drawings could not go on the screenshot; nothing was sent.
   bool _drawingLost = false;
@@ -295,11 +292,6 @@ class _CaptureFlowState extends State<_CaptureFlow> {
     );
   }
 
-  Future<void> _copy(String link) async {
-    await copySecret(link);
-    if (mounted) setState(() => _copied = true);
-  }
-
   /// Back to the editor after a failure that sending again cannot fix:
   /// the next send seals a new report.
   void _editAgain() => setState(() {
@@ -325,7 +317,14 @@ class _CaptureFlowState extends State<_CaptureFlow> {
               text: s.sending,
             ),
           ),
-          _Phase.done => SafeArea(child: _doneView(_result!)),
+          _Phase.done => SafeArea(
+            child: DoneStep(
+              link: _result!.link,
+              keyCustodyFailed: _result!.keyCustodyFailed,
+              strings: s,
+              onClose: widget.onClose,
+            ),
+          ),
           _Phase.failed => SafeArea(child: _failedView()),
         },
       ),
@@ -377,59 +376,6 @@ class _CaptureFlowState extends State<_CaptureFlow> {
       ),
     ),
   );
-
-  Widget _doneView(UploadResult result) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Center(
-              child: CircleAvatar(
-                radius: 36,
-                backgroundColor: FlowTokens.accentTint,
-                child: Icon(Icons.check, size: 38, color: FlowColors.accent),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              s.linkReady,
-              style: Theme.of(context).textTheme.titleLarge,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            // The key is copied or shared, never shown whole.
-            Text(maskedLink(result.link)),
-            const SizedBox(height: 12),
-            Text(s.linkWarning, style: Theme.of(context).textTheme.bodySmall),
-            if (result.keyCustodyFailed) ...[
-              const SizedBox(height: 8),
-              Text(
-                s.keyCustodyFailed,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: () => _copy(result.link),
-              icon: Icon(_copied ? Icons.check : Icons.copy),
-              label: Text(_copied ? s.copied : s.copy),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () =>
-                  SharePlus.instance.share(ShareParams(text: result.link)),
-              icon: const Icon(Icons.ios_share),
-              label: Text(s.share),
-            ),
-            TextButton(onPressed: widget.onClose, child: Text(s.close)),
-          ],
-        ),
-      ),
-    );
-  }
 
   Widget _failedView() {
     final failure = _failure ?? UploadFailure.server;

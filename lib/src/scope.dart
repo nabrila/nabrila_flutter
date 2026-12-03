@@ -18,6 +18,7 @@ import 'manifest.dart';
 import 'replay/replay_recorder.dart';
 import 'report_details.dart';
 import 'report_types.dart';
+import 'route_discovery.dart';
 import 'runtime.dart';
 import 'shake.dart';
 import 'tap_resolver.dart';
@@ -46,6 +47,7 @@ class _NabrilaScopeState extends State<NabrilaScope>
   ReportSummary _summary = const ReportSummary();
   ReplayTake? _replay;
   ShakeTrigger? _shake;
+  RouteDiscovery? _routes;
   bool _busy = false;
 
   /// The runtime this scope started with, kept after the SDK turns itself
@@ -103,6 +105,8 @@ class _NabrilaScopeState extends State<NabrilaScope>
     }
     runtime.captureNetwork = sdk.network;
     runtime.replay?.attach(() => _boundaryKey.currentContext);
+    // The screens, found without a `NavigatorObserver` in the app.
+    _routes = RouteDiscovery(() => _boundaryKey.currentContext)..attach();
     // Reports saved earlier (no network, app closed mid-send) go out now.
     runtime.delivery.start();
     // The last events before the app went to the background, if it died.
@@ -135,6 +139,8 @@ class _NabrilaScopeState extends State<NabrilaScope>
     SdkGuard.run('scope.off', () {
       _shake?.dispose();
       _shake = null;
+      _routes?.detach();
+      _routes = null;
       _capture?.dispose();
       _capture = null;
       _manifest = null;
@@ -174,6 +180,10 @@ class _NabrilaScopeState extends State<NabrilaScope>
 
   void _onPointerDown(PointerDownEvent event) =>
       SdkGuard.run('scope.pointer', () => _recordPointer(event));
+
+  /// A tap may switch a tab without changing any route.
+  void _onPointerUp(PointerUpEvent event) =>
+      SdkGuard.run('scope.pointerUp', () => _routes?.poke());
 
   void _recordPointer(PointerDownEvent event) {
     final runtime = NabrilaRuntime.current;
@@ -343,6 +353,7 @@ class _NabrilaScopeState extends State<NabrilaScope>
     SdkGuard.run('scope.dispose', () {
       _back.dispose();
       _shake?.dispose();
+      _routes?.detach();
       _capture?.dispose();
       _runtime?.replay?.detach();
       _runtime?.delivery.dispose();
@@ -369,6 +380,7 @@ class _NabrilaScopeState extends State<NabrilaScope>
           child: Listener(
             behavior: HitTestBehavior.translucent,
             onPointerDown: _onPointerDown,
+            onPointerUp: _onPointerUp,
             child: widget.child,
           ),
         ),
@@ -391,6 +403,7 @@ class _NabrilaScopeState extends State<NabrilaScope>
             child: Listener(
               behavior: HitTestBehavior.translucent,
               onPointerDown: _onPointerDown,
+              onPointerUp: _onPointerUp,
               child: widget.child,
             ),
           ),

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import 'guard.dart';
+import 'network_claims.dart';
 import 'redaction.dart';
 import 'runtime.dart';
 
@@ -13,6 +14,11 @@ import 'runtime.dart';
 const int _maxPreviewBytes = 64 * 1024;
 
 /// Wraps a `package:http` client and records each call into the ring buffer.
+///
+/// Not needed to see the calls: the SDK records every `dart:io` call on its
+/// own. Use it for [captureBodies], or for a client that does not go
+/// through `dart:io` (`cronet_http`, `cupertino_http`). A call it records
+/// is not recorded again by the automatic hook.
 ///
 /// By default it keeps only method, sanitized URL, status, duration and sizes.
 /// With [captureBodies] it also keeps headers and a preview of text bodies
@@ -46,7 +52,12 @@ class NabrilaHttpClient extends http.BaseClient {
 
     final http.StreamedResponse response;
     try {
-      response = await _inner.send(request);
+      // Marked so the automatic hook on `HttpClient` leaves it to this
+      // wrapper: the call is recorded once, with what this wrapper keeps.
+      response = await runZoned(
+        () => _inner.send(request),
+        zoneValues: {recordedByWrapper: true},
+      );
     } catch (_) {
       SdkGuard.run(
         'http.error',

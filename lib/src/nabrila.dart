@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'delivery.dart';
 import 'guard.dart';
 import 'navigation.dart';
+import 'network_hook.dart';
 import 'replay/replay_options.dart';
 import 'replay/replay_recorder.dart';
 import 'runtime.dart';
@@ -34,12 +35,18 @@ class Nabrila {
   /// The platform handler that was there before the SDK's.
   static ErrorCallback? _platformPrevious;
 
+  /// Whether `run` hooks the network (`network:`).
+  static bool _network = true;
+
   /// True while a hook records an error, so a chain of hooks (the app's
   /// handler calling the SDK's older one) records it once.
   static bool _inHook = false;
 
-  /// Pass it to `MaterialApp.navigatorObservers` (or `GoRouter.observers`).
-  /// It does nothing while the SDK is disabled.
+  /// Not needed: the SDK finds the app's screens on its own, with go_router,
+  /// auto_route or `Navigator`. An app may still pass it to
+  /// `MaterialApp.navigatorObservers` (or `GoRouter.observers`); a navigator
+  /// that has it is recorded by it, as before. It does nothing while the
+  /// SDK is disabled.
   static NavigatorObserver get navigatorObserver => _observer;
 
   /// Whether `Nabrila.run` started the SDK with `enabled: true` and it is
@@ -56,7 +63,11 @@ class Nabrila {
   /// report are recorded; `NabrilaReplay.off` turns it off. [context]
   /// starts the pairs every report carries (see [setContext]). With
   /// [shake] true, shaking the phone opens the report too; it reads the
-  /// motion sensor, which needs no permission.
+  /// motion sensor, which needs no permission. Every HTTP call made
+  /// through `dart:io` (`package:http` and Dio included) is recorded on its
+  /// own, by chaining `HttpOverrides.global`; with [network] false the SDK
+  /// leaves `HttpOverrides` alone and records only the calls of
+  /// `NabrilaHttpClient` and `NabrilaDioInterceptor`.
   ///
   /// An error inside the SDK never reaches the app: every entry point is
   /// guarded, and after five internal errors in one run the SDK turns itself
@@ -87,6 +98,7 @@ class Nabrila {
     NabrilaReplay replay = const NabrilaReplay(),
     Map<String, Object?> context = const {},
     bool shake = true,
+    bool network = true,
     bool keepKeyOnDevice = false,
     WidgetsBinding Function()? binding,
     void Function(Object error, StackTrace stack)? onError,
@@ -105,6 +117,7 @@ class Nabrila {
       return;
     }
     SdkGuard.restart();
+    _network = network;
     final runtime = SdkGuard.run('start', () {
       final made = NabrilaRuntime(
         appKey: appKey,
@@ -126,11 +139,12 @@ class Nabrila {
     runZonedGuarded(
       () {
         (binding ?? WidgetsFlutterBinding.ensureInitialized)();
-        SdkGuard.run('hooks.install', _installErrorHooks);
+        SdkGuard.run('hooks.install', _installHooks);
         app();
-        // An app that sets its own handlers inside `app` (or in its first
-        // frame) would silently drop the SDK's: they are chained again.
-        SdkGuard.run('hooks.install', _installErrorHooks);
+        // An app that sets its own handlers (or its own `HttpOverrides`)
+        // inside `app` or in its first frame would silently drop the SDK's:
+        // they are chained again.
+        SdkGuard.run('hooks.install', _installHooks);
         SdkGuard.run(
           'hooks.watch',
           () => _watchErrorHooks(WidgetsBinding.instance),
@@ -191,8 +205,14 @@ class Nabrila {
     if (identical(_watched, binding)) return;
     _watched = binding;
     binding.addPersistentFrameCallback(
-      (_) => SdkGuard.run('hooks.watch', _installErrorHooks),
+      (_) => SdkGuard.run('hooks.watch', _installHooks),
     );
+  }
+
+  /// The error handlers and the network hook ([NabrilaHttpOverrides]).
+  static void _installHooks() {
+    _installErrorHooks();
+    if (_network) NabrilaHttpOverrides.install();
   }
 
   /// Puts the SDK's handlers in front of whatever is installed, unless they

@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 
-import 'events.dart' show clip;
 import 'native_channel.dart';
 
 /// Copies a link that carries a report key. Android 13 and later mark it
@@ -14,13 +13,4 @@ Future<void> copySecret(String text) async {
     // Older native side, desktop or tests: a plain copy below.
   }
   await Clipboard.setData(ClipboardData(text: text));
-}
-
-/// [link] with its key cut to the first characters, for the screen: the
-/// whole key is copied or shared, never shown.
-String maskedLink(String link) {
-  final at = link.indexOf('#k=');
-  if (at < 0) return link;
-  final key = link.substring(at + 3);
-  return '${link.substring(0, at + 3)}${clip(key, 4)}…';
 }

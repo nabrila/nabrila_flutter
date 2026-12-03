@@ -1,0 +1,36 @@
+# Copied from the Nabrila monorepo by scripts/sync-mirror.mjs; edit it there, not here.
+name: Next Flutter
+
+# ci.yml pins its Flutter versions so a new release never breaks a pull request. This one runs
+# the tests on the newest stable and beta every week, so a change in Flutter or dart:io (a new
+# member of HttpClient, which the network hook wraps) shows up here before apps update.
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, beta]
+    steps:
+      # Actions pinned by commit SHA (tag in the comment) so a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: ${{ matrix.channel }}
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter test
+        working-directory: example

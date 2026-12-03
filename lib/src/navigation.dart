@@ -3,10 +3,10 @@ import 'package:flutter/widgets.dart';
 import 'guard.dart';
 import 'runtime.dart';
 
-/// Records route changes into the ring buffer. Add it to
+/// Records route changes into the ring buffer. The SDK finds the screens on
+/// its own (`RouteDiscovery`); an app may still add it to
 /// `MaterialApp.navigatorObservers` through `Nabrila.navigatorObserver`, or
-/// to `GoRouter(observers: …)`; go_router hands it to the navigators of its
-/// shell routes too, so bottom tabs are recorded as well.
+/// to `GoRouter(observers: …)`, and then it records that navigator.
 ///
 /// Routes are named by `RouteSettings.name` without the query or the
 /// fragment (go_router names them by their path pattern, like
@@ -35,6 +35,11 @@ class NabrilaNavigatorObserver extends NavigatorObserver {
 
   static String? _label(Route<dynamic>? route) =>
       route == null ? null : _named(route) ?? _typeName(route);
+
+  /// The name a screen is recorded with: its route name without the query
+  /// or the fragment, else its route type; null for an unnamed route of a
+  /// private type.
+  static String? labelOf(Route<dynamic> route) => _label(route);
 
   void _record(String action, String? from, String? to) {
     final runtime = NabrilaRuntime.current;

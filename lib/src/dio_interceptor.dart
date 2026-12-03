@@ -3,13 +3,20 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import 'guard.dart';
+import 'network_claims.dart';
 import 'redaction.dart';
 import 'runtime.dart';
 
 const String _watchKey = 'nabrila_stopwatch';
 const String _sessionKey = 'nabrila_session';
+const String _claimKey = 'nabrila_claim';
 
 /// Records each Dio call into the ring buffer.
+///
+/// Not needed to see the calls: the SDK records every `dart:io` call on its
+/// own, Dio's included. Use it for [captureBodies], or for an adapter that
+/// does not go through `dart:io`. A call it records is not recorded again
+/// by the automatic hook.
 ///
 /// By default it keeps only method, sanitized URL, status, duration and sizes.
 /// With [captureBodies] it also keeps headers and body previews, after
@@ -26,6 +33,7 @@ class NabrilaDioInterceptor extends Interceptor {
     SdkGuard.run('dio.onRequest', () {
       options.extra[_watchKey] = Stopwatch()..start();
       options.extra[_sessionKey] = NabrilaRuntime.current?.session;
+      options.extra[_claimKey] = claimCall(options.method, options.uri);
     });
     handler.next(options);
   }
@@ -52,6 +60,7 @@ class NabrilaDioInterceptor extends Interceptor {
   }
 
   void _record(RequestOptions options, Response<dynamic>? response) {
+    releaseCall(options.extra.remove(_claimKey));
     final runtime = NabrilaRuntime.current;
     final watch = options.extra[_watchKey];
     if (runtime == null || watch is! Stopwatch) return;

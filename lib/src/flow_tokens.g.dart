@@ -48,12 +48,18 @@ abstract final class FlowTokens {
   static const double spaceGlassShadowBlur = 18;
   static const double spaceGlassShadowOffsetY = 6;
   static const double spaceGlassBlur = 18;
+  static const double spaceDoneLightGlow = 14;
   static const double sizeRoundButton = 44;
   static const double sizeRoundButtonIcon = 22;
   static const double sizeButtonMinWidth = 64;
   static const double sizeButtonMinHeight = 48;
+  static const double sizeDoneMark = 104;
+  static const double sizeDoneMarkStroke = 6;
+  static const double sizeDoneLight = 12;
+  static const double sizeDoneMaxWidth = 420;
   static const double fontSizeButton = 16;
   static const fontWeightButton = FontWeight.w600;
   static const fontWeightChipLabel = FontWeight.w600;
   static const durationStepDot = Duration(milliseconds: 200);
+  static const durationDoneMark = Duration(milliseconds: 1100);
 }

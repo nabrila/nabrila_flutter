@@ -197,6 +197,22 @@ void main() {
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
 
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
     await tester.enterText(find.byType(TextField).last, 'The pay button hangs');
     await tester.runAsync(() async {
       await tester.tap(find.text('Send'));
@@ -217,30 +233,15 @@ void main() {
     expect(requests.single.headers['Authorization'], 'Bearer nbr_test');
     expect(requests.single.bodyBytes.sublist(0, 4), [0x4e, 0x42, 0x52, 0x31]);
     expect(find.text('Report ready'), findsOneWidget);
-    // The key is never shown whole (CL-26); Copy hands over the full link.
-    String? copied;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map)['text'] as String;
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
-    await tester.runAsync(() async => tester.tap(find.byIcon(Icons.copy)));
+    // The full link is copied as the screen opens, and never shown (CL-26).
     await _until(tester, () => copied != null);
+    await _until(
+      tester,
+      () => find.text('The link is on your clipboard.').evaluate().isNotEmpty,
+    );
     final link = copied!;
     expect(link, contains('https://nabrila.com/r/rep1#k='));
-    final shown = find.textContaining('/r/rep1#k=');
-    expect(tester.widget<Text>(shown).data, endsWith('…'));
-    expect(find.textContaining(link.split('#k=').last), findsNothing);
+    expect(find.textContaining('#k='), findsNothing);
     final key = base64Url.decode(base64Url.normalize(link.split('#k=').last));
     final opened = await tester.runAsync(
       () => openEnvelope(requests.single.bodyBytes, key),

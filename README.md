@@ -71,20 +71,20 @@ Nabrila.run(
 );
 ```
 
-## Record more
+## Screens and calls, with nothing to set up
 
-Route changes, with `MaterialApp` or `go_router` (shell routes included):
+The SDK finds the screen on view by itself: no `NavigatorObserver` to add,
+with `MaterialApp`, `CupertinoApp`, go_router (shell tabs included) or
+auto_route. It also records every HTTP call made through `dart:io`, which is
+what `package:http` and Dio use underneath: no client to wrap. It chains any
+`HttpOverrides.global` your app already sets.
+
+Each call keeps its method, sanitized URL, status, duration and size. To keep
+redacted headers and bodies too, wrap that client with `captureBodies: true`;
+the call is then recorded once, by the wrapper:
 
 ```dart
-MaterialApp(navigatorObservers: [Nabrila.navigatorObserver])
-GoRouter(observers: [Nabrila.navigatorObserver], routes: [...])
-```
-
-HTTP calls. You choose the client; nothing is intercepted globally. With
-`package:http`:
-
-```dart
-final client = NabrilaHttpClient(http.Client());
+final client = NabrilaHttpClient(http.Client(), captureBodies: true);
 ```
 
 With Dio:
@@ -92,8 +92,15 @@ With Dio:
 ```dart
 import 'package:nabrila/dio.dart';
 
-dio.interceptors.add(NabrilaDioInterceptor());
+dio.interceptors.add(NabrilaDioInterceptor(captureBodies: true));
 ```
+
+Wrap the same way a client that does not use `dart:io` (`cronet_http`,
+`cupertino_http`). `Nabrila.run(network: false)` leaves `HttpOverrides`
+alone. `Nabrila.navigatorObserver` still works: a navigator that has it is
+recorded by it.
+
+## Record more
 
 Your own data in every report (environment, test account, feature flags):
 

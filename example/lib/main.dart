@@ -1,7 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
-import 'package:nabrila/dio.dart';
 import 'package:nabrila/nabrila.dart';
 
 // Run with:
@@ -26,8 +25,7 @@ class ExampleApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Nabrila example',
-      // Records route changes into the ring buffer.
-      navigatorObservers: [Nabrila.navigatorObserver],
+      // No observer: the SDK finds the screens on its own.
       routes: {
         '/': (_) => const HomePage(),
         '/details': (_) => const Scaffold(body: Center(child: Text('Details'))),
@@ -44,11 +42,11 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  // package:http needs the wrapper: it has no interceptors.
-  final _http = NabrilaHttpClient(http.Client());
-
-  // Dio takes the interceptor. captureBodies stays false unless you opt in.
-  final _dio = Dio()..interceptors.add(NabrilaDioInterceptor());
+  // Plain clients: the SDK records every call made through dart:io. Wrap
+  // one with NabrilaHttpClient or add NabrilaDioInterceptor only to keep
+  // headers and bodies (captureBodies: true).
+  final _http = http.Client();
+  final _dio = Dio();
 
   Future<void> _callHttp() async {
     await _http.get(Uri.parse('https://example.com/?token=secret'));

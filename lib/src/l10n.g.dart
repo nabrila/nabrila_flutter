@@ -15,6 +15,7 @@ mixin NabrilaStringGetters {
   String get send => string('send');
   String get sending => string('sending');
   String get linkReady => string('linkReady');
+  String get linkCopiedAuto => string('linkCopiedAuto');
   String get linkWarning => string('linkWarning');
   String get copy => string('copy');
   String get copied => string('copied');
@@ -104,6 +105,7 @@ const Map<String, String> nabrilaStringsEn = {
   'send': 'Send',
   'sending': 'Sending…',
   'linkReady': 'Report ready',
+  'linkCopiedAuto': 'The link is on your clipboard.',
   'linkWarning': 'Anyone with this full link can open the report. Share it only where you trust.',
   'copy': 'Copy link',
   'copied': 'Link copied',
@@ -190,6 +192,7 @@ const Map<String, String> nabrilaStringsEs = {
   'send': 'Enviar',
   'sending': 'Enviando…',
   'linkReady': 'Reporte listo',
+  'linkCopiedAuto': 'El enlace ya está en tu portapapeles.',
   'linkWarning': 'Quien tenga este enlace completo puede abrir el reporte. Compártelo solo donde confíes.',
   'copy': 'Copiar enlace',
   'copied': 'Enlace copiado',
@@ -275,6 +278,7 @@ const Map<String, String> nabrilaStringsPt = {
   'send': 'Enviar',
   'sending': 'Enviando…',
   'linkReady': 'Relatório pronto',
+  'linkCopiedAuto': 'O link já está na sua área de transferência.',
   'linkWarning': 'Quem tiver este link completo pode abrir o relatório. Compartilhe só onde você confia.',
   'copy': 'Copiar link',
   'copied': 'Link copiado',

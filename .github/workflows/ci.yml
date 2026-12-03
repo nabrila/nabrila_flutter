@@ -37,6 +37,9 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
       - run: flutter test
+      # The example app, as it is, records screens and calls with nothing set up.
+      - run: flutter test
+        working-directory: example
       - run: dart pub publish --dry-run
       # The same analysis pub.dev runs: fails on any lost pub point.
       - if: matrix.flutter-version == '3.50.1'
