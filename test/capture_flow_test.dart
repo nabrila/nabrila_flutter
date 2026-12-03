@@ -40,6 +40,13 @@ Future<void> _open(WidgetTester tester) async {
   await tester.pump();
 }
 
+/// The route discovery rescans after a second of the real clock, which a slow
+/// runner reaches: its zero timer is born in the last frame and would be
+/// pending at the end of the test. A pump with a duration runs it (a bare
+/// pump does not move the fake clock) and the scan restarts the stopwatch.
+Future<void> _drainRouteScan(WidgetTester tester) =>
+    tester.pump(const Duration(milliseconds: 1));
+
 /// A line drawn with one finger across the middle of the screenshot.
 Future<void> _draw(WidgetTester tester) async {
   final picture = tester.getRect(find.byType(RawImage));
@@ -73,6 +80,7 @@ void main() {
     await tester.tapAt(tester.getTopLeft(field) - const Offset(0, 40));
     await tester.pump();
     expect(tester.testTextInput.isVisible, isFalse);
+    await _drainRouteScan(tester);
   });
 
   testWidgets('closing with nothing marked just closes', (tester) async {
