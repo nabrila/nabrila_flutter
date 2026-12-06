@@ -14,15 +14,19 @@ import UIKit
 final class ShakeStream {
   static let shared = ShakeStream()
   private var onShake: (() -> Void)?
+  private var owner: ObjectIdentifier?
   private static var installed = false
 
   /// Calls `onShake` on every shake (on the main thread) until `stop()`.
-  func start(_ onShake: @escaping () -> Void) {
+  func start(owner: AnyObject? = nil, _ onShake: @escaping () -> Void) {
     Self.install()
+    self.owner = owner.map(ObjectIdentifier.init)
     self.onShake = onShake
   }
 
-  func stop() {
+  func stop(owner: AnyObject? = nil) {
+    if let owner, self.owner != ObjectIdentifier(owner) { return }
+    self.owner = nil
     onShake = nil
   }
 

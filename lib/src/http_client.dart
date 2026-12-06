@@ -102,14 +102,14 @@ class NabrilaHttpClient extends http.BaseClient {
     return SdkGuard.run(
           'http.body',
           () => _teed(response, (preview, total) {
-            SdkGuard.run(
-              'http.body',
-              () => runtime.completeHttp(
+            SdkGuard.run('http.body', () {
+              if (runtime.session != session) return;
+              runtime.completeHttp(
                 event,
                 resBody: utf8.decode(preview, allowMalformed: true),
                 resBytes: total,
-              ),
-            );
+              );
+            });
           }),
         ) ??
         response;

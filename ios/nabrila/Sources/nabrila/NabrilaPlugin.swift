@@ -11,14 +11,29 @@ import UIKit
 /// the UI thread, so encoding there would make the app stutter.
 public class NabrilaPlugin: NSObject, FlutterPlugin, NabrilaNativeApi {
   private let queue = DispatchQueue(label: "com.nabrila.video", qos: .utility)
+  private var shakeHandler: ShakeStreamHandler?
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let messenger = registrar.messenger()
-    // `jpeg` decodes its arguments (1.3 MB of pixels per frame) off the main
+    let instance = NabrilaPlugin()
+    instance.queue.async { VideoEncoder.deleteLeftovers() }
+    // `jpeg` and `seal` decode their arguments (1.3 MB of pixels per frame) off the main
     // thread, which is also Flutter's UI thread.
-    NabrilaNativeApiSetup.setUp(binaryMessenger: messenger, api: NabrilaPlugin())
+    NabrilaNativeApiSetup.setUp(binaryMessenger: messenger, api: instance)
+    let handler = ShakeStreamHandler()
+    instance.shakeHandler = handler
     FlutterEventChannel(name: "nabrila/shake", binaryMessenger: messenger)
-      .setStreamHandler(ShakeStreamHandler())
+      .setStreamHandler(handler)
+    registrar.publish(instance)
+  }
+
+  public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+    let messenger = registrar.messenger()
+    NabrilaNativeApiSetup.setUp(binaryMessenger: messenger, api: nil)
+    FlutterEventChannel(name: "nabrila/shake", binaryMessenger: messenger)
+      .setStreamHandler(nil)
+    shakeHandler?.stop()
+    shakeHandler = nil
   }
 
   func supported() throws -> Bool { true }
@@ -31,6 +46,28 @@ public class NabrilaPlugin: NSObject, FlutterPlugin, NabrilaNativeApi {
       FlutterStandardTypedData(
         bytes: try JpegEncoder.encode(
           rgba: rgba.data, width: Int(width), height: Int(height), quality: Int(quality)))
+    }
+  }
+
+  func seal(
+    plain: FlutterStandardTypedData, key: FlutterStandardTypedData, iv: FlutterStandardTypedData,
+    flags: Int64
+  ) async throws -> FlutterStandardTypedData {
+    // AES-GCM of CryptoKit, on the channel's background queue: the report
+    // never waits for the pure Dart cipher. Over 2 MB the code says so and
+    // the details carry the size; the Dart side then reports it as before.
+    do {
+      return FlutterStandardTypedData(
+        bytes: try EnvelopeSealer.seal(
+          plain: plain.data, key: key.data, iv: iv.data, flags: Int(clamping: flags)))
+    } catch let error as EnvelopeTooLarge {
+      throw PigeonError(
+        code: "envelope_too_large", message: "EnvelopeTooLarge: \(error.bytes) bytes",
+        details: error.bytes)
+    } catch let error as NativeError {
+      throw PigeonError(code: error.code, message: error.message, details: nil)
+    } catch {
+      throw PigeonError(code: "seal_failed", message: String(describing: error), details: nil)
     }
   }
 
@@ -152,12 +189,16 @@ private final class ShakeStreamHandler: NSObject, FlutterStreamHandler {
   func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
     -> FlutterError?
   {
-    ShakeStream.shared.start { events(nil) }
+    ShakeStream.shared.start(owner: self) { events(nil) }
     return nil
   }
 
   func onCancel(withArguments arguments: Any?) -> FlutterError? {
-    ShakeStream.shared.stop()
+    stop()
     return nil
+  }
+
+  func stop() {
+    ShakeStream.shared.stop(owner: self)
   }
 }

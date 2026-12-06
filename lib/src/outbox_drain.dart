@@ -42,6 +42,7 @@ class OutboxDrain {
   final DateTime Function() _clock;
 
   final Set<String> claimed = {};
+  final Set<String> discardedClaimed = {};
   late final PlanHolds plan;
 
   /// Reports that went out after the tester closed the flow (or before the
@@ -84,14 +85,19 @@ class OutboxDrain {
     _timer?.cancel();
     _timer = null;
     epoch++;
+    discardedClaimed.addAll(claimed);
     delivered.value = const [];
     _unseen.clear();
   }
 
   /// The capture flow closed: its report, if still waiting, now belongs to
-  /// the drain.
+  /// the drain (or is deleted when [reset] invalidated it while claimed).
   void release(PendingReport? pending) {
     if (pending == null || !claimed.remove(pending.name)) return;
+    if (discardedClaimed.remove(pending.name)) {
+      unawaited(quietly(pending.remove));
+      return;
+    }
     _drainQuietly();
   }
 
@@ -108,7 +114,13 @@ class OutboxDrain {
   /// same app are due now. True when it woke any.
   Future<bool> wakeHeld(PendingReport sent) async {
     final woke = await plan.wake(sent);
-    if (woke && _running == null) _drainQuietly();
+    if (woke) {
+      if (_running != null) {
+        _drainAgain = true;
+      } else {
+        _drainQuietly();
+      }
+    }
     return woke;
   }
 
@@ -126,22 +138,24 @@ class OutboxDrain {
   }
 
   Future<void> _drainLoop() async {
-    try {
-      do {
-        _drainAgain = false;
+    do {
+      _drainAgain = false;
+      try {
         await _drainOnce();
-      } while (_drainAgain && !_closed && !SdkGuard.isOff);
-    } on Object catch (e) {
-      debugPrint('nabrila: outbox drain failed: $e');
-    } finally {
-      await _scheduleNext();
-    }
+      } on Object catch (e) {
+        debugPrint('nabrila: outbox drain failed: $e');
+      }
+      if (_drainAgain && !_closed && !SdkGuard.isOff) continue;
+      await quietly(_scheduleNext);
+    } while (_drainAgain && !_closed && !SdkGuard.isOff);
   }
 
   Future<void> _drainOnce() async {
+    final before = epoch;
     final outbox = await _outbox();
-    if (outbox == null) return;
+    if (outbox == null || _closed || SdkGuard.isOff || before != epoch) return;
     final all = await outbox.pending();
+    if (_closed || SdkGuard.isOff || before != epoch) return;
     // Reports the plan holds back (still waiting from an earlier round, or
     // refused in this one): the others for the same app would be refused
     // too, so they wait with them, whatever order they come in.
@@ -150,9 +164,9 @@ class OutboxDrain {
       for (final p in all)
         if (!p.sent && p.waitsForPlan && !p.dueAt(now)) p,
     ];
-    if (held.isNotEmpty) plan.active = true;
+    plan.markScanned(held.isNotEmpty);
     for (final pending in all) {
-      if (_closed || SdkGuard.isOff) return;
+      if (_closed || SdkGuard.isOff || before != epoch) return;
       if (claimed.contains(pending.name)) continue;
       if (!pending.sent) {
         final like = held
@@ -169,6 +183,7 @@ class OutboxDrain {
       try {
         if (!await _drainOne(pending, held)) return;
       } on Object catch (e) {
+        if (before != epoch) return;
         debugPrint('nabrila: could not send a saved report: $e');
         try {
           await pending.failed();
@@ -193,10 +208,11 @@ class OutboxDrain {
       return true;
     }
     if (!pending.dueAt(_clock())) return true;
+    final before = epoch;
     // A locked file (iOS before the first unlock) throws here and is tried
     // again later; it is not deleted.
     final sealed = await pending.load();
-    final before = epoch;
+    if (_closed || before != epoch) return true;
     try {
       final result = await uploadReport(
         client: client,
@@ -204,6 +220,7 @@ class OutboxDrain {
         appKey: pending.appKey,
         sealed: sealed,
         keepKeyOnDevice: keepKeyOnDevice,
+        clock: _clock,
       );
       if (before != epoch) return true;
       onSent?.call(result, sealed.key, pending.endpoint, pending.appKey);
@@ -214,6 +231,7 @@ class OutboxDrain {
         keyToken: result.keyToken,
         shown: false,
       );
+      if (_closed || before != epoch) return true;
       _announce(pending);
       if (await wakeHeld(pending)) _drainAgain = true;
     } on UploadException catch (e) {
@@ -267,6 +285,7 @@ class OutboxDrain {
       await pending.update(keyPending: false);
       return;
     }
+    final before = epoch;
     final outcome = await storeKey(
       client: client,
       endpoint: pending.endpoint,
@@ -275,6 +294,7 @@ class OutboxDrain {
       key: pending.key,
       keyToken: token,
     );
+    if (before != epoch) return;
     switch (outcome) {
       case KeyUpload.stored:
         await pending.update(keyPending: false);

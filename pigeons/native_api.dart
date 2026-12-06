@@ -48,6 +48,16 @@ abstract class NabrilaNativeApi {
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   Uint8List jpeg(Uint8List rgba, int width, int height, int quality);
 
+  /// The `NBR1` envelope of an already-built [plain] payload, encrypted with
+  /// the phone's AES-256-GCM (hardware backed). The same bytes as `sealPayload`
+  /// for the same [key] (32 bytes), [iv] (12 bytes) and [flags] (0 to 255); an
+  /// envelope over 2 MB fails with the code `envelope_too_large` and the size
+  /// in its details. On a background queue: the platform thread is also the UI
+  /// thread.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  Uint8List seal(Uint8List plain, Uint8List key, Uint8List iv, int flags);
+
   /// One H.264 MP4 of JPEG [frames], each shown at its [times] entry (ms
   /// from the first frame).
   @async

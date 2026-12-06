@@ -289,6 +289,13 @@ protocol NabrilaNativeApi {
   /// JPEG of an opaque RGBA picture of [width] x [height] pixels; [quality]
   /// goes from 0 to 100.
   func jpeg(rgba: FlutterStandardTypedData, width: Int64, height: Int64, quality: Int64) async throws -> FlutterStandardTypedData
+  /// The `NBR1` envelope of an already-built [plain] payload, encrypted with
+  /// the phone's AES-256-GCM (hardware backed). The same bytes as `sealPayload`
+  /// for the same [key] (32 bytes), [iv] (12 bytes) and [flags] (0 to 255); an
+  /// envelope over 2 MB fails with the code `envelope_too_large` and the size
+  /// in its details. On a background queue: the platform thread is also the UI
+  /// thread.
+  func seal(plain: FlutterStandardTypedData, key: FlutterStandardTypedData, iv: FlutterStandardTypedData, flags: Int64) async throws -> FlutterStandardTypedData
   /// One H.264 MP4 of JPEG [frames], each shown at its [times] entry (ms
   /// from the first frame).
   func video(frames: [FlutterStandardTypedData], times: [Int64], width: Int64, height: Int64, bitrate: Int64, quality: Double) async throws -> FlutterStandardTypedData
@@ -363,6 +370,34 @@ class NabrilaNativeApiSetup {
       }
     } else {
       jpegChannel.setMessageHandler(nil)
+    }
+    /// The `NBR1` envelope of an already-built [plain] payload, encrypted with
+    /// the phone's AES-256-GCM (hardware backed). The same bytes as `sealPayload`
+    /// for the same [key] (32 bytes), [iv] (12 bytes) and [flags] (0 to 255); an
+    /// envelope over 2 MB fails with the code `envelope_too_large` and the size
+    /// in its details. On a background queue: the platform thread is also the UI
+    /// thread.
+    let sealChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.nabrila.NabrilaNativeApi.seal\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.nabrila.NabrilaNativeApi.seal\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      sealChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let plainArg = args[0] as! FlutterStandardTypedData
+        let keyArg = args[1] as! FlutterStandardTypedData
+        let ivArg = args[2] as! FlutterStandardTypedData
+        let flagsArg = args[3] as! Int64
+        Task {
+          do {
+            let result = try await api.seal(plain: plainArg, key: keyArg, iv: ivArg, flags: flagsArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      sealChannel.setMessageHandler(nil)
     }
     /// One H.264 MP4 of JPEG [frames], each shown at its [times] entry (ms
     /// from the first frame).

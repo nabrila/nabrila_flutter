@@ -37,6 +37,17 @@ String? resolveTapHint(
   bool typeFallback = true,
 }) => resolveTap(root, hitPath, typeFallback: typeFallback).hint;
 
+/// What walking the elements under a tap found: the element that owns each
+/// render object of the hit path, whether any of them is inside a
+/// [NabrilaMask], and whether any is inside a text field (with the words of the
+/// outermost one, if it has any).
+typedef TapScan = ({
+  Map<RenderObject, Element> found,
+  bool masked,
+  bool textField,
+  String? label,
+});
+
 /// [resolveTapHint], also telling whether the tap was inside a mask.
 TapTarget resolveTap(
   Element root,
@@ -44,39 +55,106 @@ TapTarget resolveTap(
   bool typeFallback = true,
 }) {
   if (hitPath.isEmpty) return (hint: null, masked: false);
+  return describeTap(
+    scanTap(root, hitPath),
+    hitPath,
+    typeFallback: typeFallback,
+  );
+}
+
+/// Walks the elements under [root] once to find the owner of each render
+/// object of [hitPath], and where it sits (see [TapScan]).
+@visibleForTesting
+TapScan scanTap(Element root, List<RenderObject> hitPath) {
   final wanted = hitPath.toSet();
+  // The hit path and every render object above it.
+  final chain = <RenderObject>{};
+  for (final object in hitPath) {
+    for (
+      RenderObject? up = object;
+      up != null && chain.add(up);
+      up = up.parent
+    ) {}
+  }
+  // What can be found under [root]: the render objects above it (the view,
+  // the widgets that wrap the app) are in the hit path but own no element
+  // below it.
+  final reachable = {...wanted};
+  for (
+    RenderObject? above = root.renderObject?.parent;
+    above != null;
+    above = above.parent
+  ) {
+    reachable.remove(above);
+  }
+
   final found = <RenderObject, Element>{};
   var masked = false;
   var textField = false;
   String? label;
+  var pending = {...reachable};
 
   // [field] is null outside a text field, and inside one the words of the
-  // outermost field ('' when it has none).
-  void visit(Element element, bool inMask, String? field) {
+  // outermost field ('' when it has none). With [prune], a render object that
+  // is neither hit nor above a hit one hides nothing wanted below it.
+  void visit(Element element, bool inMask, String? field, bool prune) {
+    // Every render object that can be found is: the rest of the tree owns
+    // none of them.
+    if (pending.isEmpty) return;
     final widget = element.widget;
     final mask = inMask || widget is NabrilaMask;
     final inField =
         field ?? (isTextField(widget) ? fieldLabel(widget) ?? '' : null);
-    final object = element.renderObject;
-    if (element is RenderObjectElement && wanted.contains(object)) {
-      found.putIfAbsent(object!, () => element);
-      if (mask) masked = true;
-      if (inField != null) {
-        textField = true;
-        if (inField.isNotEmpty) label ??= inField;
+    // Only a RenderObjectElement owns its render object: on any other
+    // element `renderObject` walks down to the first one below it.
+    if (element is RenderObjectElement) {
+      final object = element.renderObject;
+      if (prune && !chain.contains(object)) return;
+      if (wanted.contains(object)) {
+        found.putIfAbsent(object, () => element);
+        pending.remove(object);
+        if (mask) masked = true;
+        if (inField != null) {
+          textField = true;
+          if (inField.isNotEmpty) label ??= inField;
+        }
       }
     }
-    element.visitChildElements((child) => visit(child, mask, inField));
+    element.visitChildElements((child) => visit(child, mask, inField, prune));
   }
 
-  visit(root, false, null);
-  if (masked) return (hint: null, masked: true);
-  if (textField) {
-    return (hint: clip(label ?? 'TextField', _maxHintLength), masked: false);
+  visit(root, false, null, true);
+  if (pending.isNotEmpty) {
+    // Some render object hangs from somewhere else than its element's
+    // parent (an `OverlayPortal`, a nested view, a layer drawn over its
+    // siblings): look at every element, as there is no shortcut to take.
+    found.clear();
+    masked = false;
+    textField = false;
+    label = null;
+    pending = {...reachable};
+    visit(root, false, null, false);
+  }
+  return (found: found, masked: masked, textField: textField, label: label);
+}
+
+/// Turns a [TapScan] into what the tap touched.
+@visibleForTesting
+TapTarget describeTap(
+  TapScan scan,
+  List<RenderObject> hitPath, {
+  bool typeFallback = true,
+}) {
+  if (scan.masked) return (hint: null, masked: true);
+  if (scan.textField) {
+    return (
+      hint: clip(scan.label ?? 'TextField', _maxHintLength),
+      masked: false,
+    );
   }
 
   for (final object in hitPath) {
-    final element = found[object];
+    final element = scan.found[object];
     if (element == null) continue;
     final named = _hintFor(element, typeFallback);
     final hint = named.hint;

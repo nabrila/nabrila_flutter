@@ -129,6 +129,7 @@ class ReportDelivery {
   /// (full, no storage): the send still happens, it just cannot survive a
   /// cut.
   Future<PendingReport?> keep(SealedReport sealed) async {
+    final epoch = _drain.epoch;
     try {
       final outbox = await _outboxOnce();
       final pending = await outbox?.add(
@@ -136,7 +137,10 @@ class ReportDelivery {
         appKey: appKey,
         endpoint: endpoint,
       );
-      if (pending != null) _drain.claimed.add(pending.name);
+      if (pending != null) {
+        _drain.claimed.add(pending.name);
+        if (epoch != _drain.epoch) _drain.discardedClaimed.add(pending.name);
+      }
       return pending;
     } on Object catch (e) {
       debugPrint('nabrila: could not keep the report on disk: $e');
@@ -156,6 +160,10 @@ class ReportDelivery {
     SealedReport sealed,
     PendingReport? pending,
   ) async {
+    if (pending != null && _drain.discardedClaimed.remove(pending.name)) {
+      await quietly(pending.remove);
+      return const DeliveryOutcome.failed(UploadFailure.network, saved: false);
+    }
     final epoch = _drain.epoch;
     try {
       final result = await _sendWithQuickRetries(
@@ -164,6 +172,7 @@ class ReportDelivery {
         pending?.endpoint ?? endpoint,
       );
       if (epoch != _drain.epoch) {
+        if (pending != null) _drain.discardedClaimed.remove(pending.name);
         await quietly(() async => pending?.remove());
         return DeliveryOutcome.sent(result);
       }
@@ -187,6 +196,7 @@ class ReportDelivery {
       return DeliveryOutcome.sent(result);
     } on UploadException catch (e) {
       if (epoch != _drain.epoch) {
+        if (pending != null) _drain.discardedClaimed.remove(pending.name);
         await quietly(() async => pending?.remove());
         return DeliveryOutcome.failed(e.failure, saved: false);
       }
@@ -230,6 +240,7 @@ class ReportDelivery {
           appKey: appKey,
           sealed: sealed,
           keepKeyOnDevice: keepKeyOnDevice,
+          clock: _clock,
         );
       } on UploadException catch (e) {
         final fast = _clock().difference(started) < const Duration(seconds: 10);

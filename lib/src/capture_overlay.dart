@@ -172,6 +172,10 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   /// Back: from step 2 to the drawing, from the drawing out (asking first
   /// when something would be lost). While sending it waits.
   void _onBack() {
+    if (_asking) {
+      Navigator.of(context).maybePop(false);
+      return;
+    }
     switch (_phase) {
       case _Phase.editing:
         if (_step == 1) {
@@ -339,7 +343,9 @@ class _CaptureFlowState extends State<_CaptureFlow> {
     pointed: _pointed,
     onTool: (tool) => setState(() => _tool = tool),
     onChanged: () => setState(() {}),
-    onUndo: () => setState(_annotations.removeLast),
+    onUndo: () => setState(() {
+      if (_annotations.isNotEmpty) _annotations.removeLast();
+    }),
     onPoint: _point,
     onClearPoint: () => setState(() => _pointed = null),
     onClose: _requestClose,

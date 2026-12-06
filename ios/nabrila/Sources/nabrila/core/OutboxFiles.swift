@@ -49,7 +49,11 @@ struct OutboxFiles {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let temp = directory.appendingPathComponent(name + Self.tempSuffix)
     do {
-      try bytes.write(to: temp)
+      #if os(iOS)
+        try bytes.write(to: temp, options: .completeFileProtectionUntilFirstUserAuthentication)
+      #else
+        try bytes.write(to: temp)
+      #endif
       if FileManager.default.fileExists(atPath: target.path) {
         _ = try FileManager.default.replaceItemAt(target, withItemAt: temp)
       } else {
@@ -61,24 +65,33 @@ struct OutboxFiles {
     }
   }
 
-  /// Complete files, by name; temporary files are never listed.
+  /// Complete files, by name; temporary files and directories are never listed.
   func list() -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-    return names.filter { !$0.hasSuffix(Self.tempSuffix) }.sorted()
+    return names.filter { name in
+      guard !name.hasSuffix(Self.tempSuffix) else { return false }
+      var isDir: ObjCBool = false
+      let path = directory.appendingPathComponent(name).path
+      return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue
+    }.sorted()
   }
 
   /// The bytes of `name`, or nil when it is not there.
   func read(_ name: String) throws -> Data? {
     let url = try file(name)
-    guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+    var isDir: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue
+    else { return nil }
     return try Data(contentsOf: url)
   }
 
-  /// True when `name` existed.
+  /// True when `name` existed as a regular file.
   @discardableResult
   func delete(_ name: String) throws -> Bool {
     let url = try file(name)
-    guard FileManager.default.fileExists(atPath: url.path) else { return false }
+    var isDir: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue
+    else { return false }
     try FileManager.default.removeItem(at: url)
     return true
   }
@@ -92,7 +105,9 @@ struct OutboxFiles {
   }
 
   private func file(_ name: String) throws -> URL {
-    if name.isEmpty || name.contains("/") || name == "." || name == ".." || name.hasSuffix(Self.tempSuffix) {
+    if name.isEmpty || name.contains("/") || name.contains("\\") || name.contains("\0")
+      || name == "." || name == ".." || name.hasSuffix(Self.tempSuffix)
+    {
       throw NativeError(code: "outbox_name", message: name)
     }
     return directory.appendingPathComponent(name)

@@ -8,6 +8,8 @@ Pod::Spec.new do |s|
   s.author           = { 'Nabrila' => 'support@nabrila.com' }
   s.source           = { :http => 'https://nabrila.com' }
   s.source_files     = 'nabrila/Sources/nabrila/**/*.swift'
+  # Apple's privacy manifest, the same file Swift Package Manager processes.
+  s.resource_bundles = { 'nabrila_privacy' => ['nabrila/Sources/nabrila/PrivacyInfo.xcprivacy'] }
   s.dependency 'Flutter'
   s.platform         = :ios, '13.0'
   s.swift_version    = '5.0'

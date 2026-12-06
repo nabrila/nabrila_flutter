@@ -14,6 +14,8 @@ const int maxLogMessage = 4000;
 /// after another in the same loop.
 const Duration printJoinWindow = Duration(milliseconds: 2);
 const int _maxStackTrace = 16000;
+const int _maxAction = 40;
+const int _maxBodyPreview = 8000;
 const int _maxRoute = 300;
 const int _maxUrl = 2000;
 const int _maxHint = 80;
@@ -21,6 +23,7 @@ const int _maxHint = 80;
 /// [value] cut to at most [max] UTF-16 units, never in the middle of a
 /// character: half an emoji is not valid Unicode and breaks the viewer.
 String clip(String value, int max) {
+  if (max <= 0) return '';
   if (value.length <= max) return value;
   var end = max;
   if (end > 0 && _isHighSurrogate(value.codeUnitAt(end - 1))) end--;
@@ -39,18 +42,23 @@ class RecordedEvent {
   final Map<String, Object?> fields;
 
   /// [xNorm] and [yNorm] are relative to the screen, `0..1`. Both are null
-  /// for a tap inside a `NabrilaMask`: where a finger lands on a masked PIN
-  /// pad tells the PIN.
+  /// for a tap inside a `NabrilaMask` (or if either coordinate is missing/non-finite):
+  /// where a finger lands on a masked PIN pad tells the PIN, and the viewer drops
+  /// half-null coordinates.
   factory RecordedEvent.tap({
     required DateTime at,
     required double? xNorm,
     required double? yNorm,
     required String? targetHint,
-  }) => RecordedEvent._(at, 'tap', {
-    'xNorm': xNorm?.clamp(0.0, 1.0),
-    'yNorm': yNorm?.clamp(0.0, 1.0),
-    'targetHint': targetHint == null ? null : clip(targetHint, _maxHint),
-  });
+  }) {
+    final placed =
+        xNorm != null && yNorm != null && xNorm.isFinite && yNorm.isFinite;
+    return RecordedEvent._(at, 'tap', {
+      'xNorm': placed ? xNorm.clamp(0.0, 1.0) : null,
+      'yNorm': placed ? yNorm.clamp(0.0, 1.0) : null,
+      'targetHint': targetHint == null ? null : clip(targetHint, _maxHint),
+    });
+  }
 
   factory RecordedEvent.navigation({
     required DateTime at,
@@ -58,7 +66,7 @@ class RecordedEvent {
     required String? fromRoute,
     required String toRoute,
   }) => RecordedEvent._(at, 'navigation', {
-    'action': action,
+    'action': clip(action, _maxAction),
     if (fromRoute != null) 'fromRoute': clip(fromRoute, _maxRoute),
     'toRoute': clip(toRoute, _maxRoute),
   });
@@ -97,8 +105,10 @@ class RecordedEvent {
     'resBytes': ?resBytes,
     if (reqHeaders != null && reqHeaders.isNotEmpty) 'reqHeaders': reqHeaders,
     if (resHeaders != null && resHeaders.isNotEmpty) 'resHeaders': resHeaders,
-    'reqBodyPreview': ?reqBodyPreview,
-    'resBodyPreview': ?resBodyPreview,
+    if (reqBodyPreview != null)
+      'reqBodyPreview': clip(reqBodyPreview, _maxBodyPreview),
+    if (resBodyPreview != null)
+      'resBodyPreview': clip(resBodyPreview, _maxBodyPreview),
   });
 
   /// What [EventsStore] writes to disk: [at] as an absolute instant, the
@@ -110,17 +120,82 @@ class RecordedEvent {
   };
 
   /// Reads what [toStored] wrote; null when it is not an event of this SDK.
+  /// Routes through the same constructors as a new event so every type check
+  /// and size limit applies again.
   static RecordedEvent? fromStored(Object? json) {
     if (json is! Map) return null;
     final kind = json['kind'];
     final at = DateTime.tryParse('${json['at']}');
     final fields = json['fields'];
-    if (kind is! String || !_storedKinds.contains(kind)) return null;
-    if (at == null || fields is! Map) return null;
-    return RecordedEvent._(at, kind, fields.cast<String, Object?>());
+    if (kind is! String || at == null || fields is! Map) return null;
+    String? text(Object? v) => v is String ? v : null;
+    double? real(Object? v) => v is num && v.isFinite ? v.toDouble() : null;
+    int? whole(Object? v) =>
+        v is int ? v : (v is num && v.isFinite ? v.toInt() : null);
+    Map<String, String>? strings(Object? v) {
+      if (v is! Map) return null;
+      final out = <String, String>{};
+      for (final entry in v.entries) {
+        if (entry.key is String && entry.value is String) {
+          out[entry.key as String] = entry.value as String;
+        }
+      }
+      return out;
+    }
+
+    switch (kind) {
+      case 'tap':
+        return RecordedEvent.tap(
+          at: at,
+          xNorm: real(fields['xNorm']),
+          yNorm: real(fields['yNorm']),
+          targetHint: text(fields['targetHint']),
+        );
+      case 'navigation':
+        final action = text(fields['action']);
+        final toRoute = text(fields['toRoute']);
+        if (action == null || toRoute == null) return null;
+        return RecordedEvent.navigation(
+          at: at,
+          action: action,
+          fromRoute: text(fields['fromRoute']),
+          toRoute: toRoute,
+        );
+      case 'log':
+        final level = text(fields['level']);
+        final message = text(fields['message']);
+        if (message == null || level == null || !_logLevels.contains(level)) {
+          return null;
+        }
+        return RecordedEvent.log(
+          at: at,
+          level: level,
+          message: message,
+          stackTrace: text(fields['stackTrace']),
+        );
+      case 'http':
+        final method = text(fields['method']);
+        final sanitizedUrl = text(fields['sanitizedUrl']);
+        if (method == null || sanitizedUrl == null) return null;
+        return RecordedEvent.http(
+          at: at,
+          method: method,
+          sanitizedUrl: sanitizedUrl,
+          statusCode: whole(fields['statusCode']),
+          durationMs: whole(fields['durationMs']) ?? 0,
+          reqBytes: whole(fields['reqBytes']),
+          resBytes: whole(fields['resBytes']),
+          reqHeaders: strings(fields['reqHeaders']),
+          resHeaders: strings(fields['resHeaders']),
+          reqBodyPreview: text(fields['reqBodyPreview']),
+          resBodyPreview: text(fields['resBodyPreview']),
+        );
+      default:
+        return null;
+    }
   }
 
-  static const Set<String> _storedKinds = {'tap', 'navigation', 'log', 'http'};
+  static const Set<String> _logLevels = {'debug', 'info', 'warn', 'error'};
 
   Map<String, Object?> toJson(DateTime origin) {
     final ms = at.difference(origin).inMilliseconds;
@@ -131,7 +206,8 @@ class RecordedEvent {
 /// In-memory ring buffer. It is written to disk only when the app goes to
 /// the background (see `EventsStore`), already redacted.
 class EventBuffer {
-  EventBuffer({this.capacity = maxEvents});
+  EventBuffer({int capacity = maxEvents})
+    : capacity = capacity > 0 ? capacity : 0;
 
   final int capacity;
   final List<RecordedEvent> _events = [];
@@ -244,8 +320,9 @@ class PrintJoiner {
   /// current synchronous run as printing until its microtasks run.
   bool _together(DateTime at) {
     final previous = _lastAt;
+    final diff = previous == null ? null : at.difference(previous);
     final together =
-        _sameRun || (previous != null && at.difference(previous) <= window);
+        _sameRun || (diff != null && !diff.isNegative && diff <= window);
     _lastAt = at;
     if (!_sameRun) {
       _sameRun = true;

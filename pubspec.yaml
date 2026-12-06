@@ -2,7 +2,7 @@ name: nabrila
 description: >-
   Bug reports from a tester's phone: annotated screenshot, taps, route, console
   and HTTP calls in one encrypted link. Copy it to Claude Code or Cursor.
-version: 0.5.2
+version: 0.6.0
 homepage: https://nabrila.com/en/flutter
 repository: https://github.com/nabrila/nabrila_flutter
 issue_tracker: https://github.com/nabrila/nabrila_flutter/issues

@@ -26,15 +26,19 @@ enum EnvelopeSealer {
     guard key.count == 32, iv.count == 12, (0...255).contains(flags) else {
       throw NativeError(code: "seal_args")
     }
-    let total = headerLength + plain.count + tagLength
-    if total > maxEnvelopeBytes { throw EnvelopeTooLarge(bytes: total) }
-    var header = Data([0x4e, 0x42, 0x52, 0x31, 0x01, UInt8(flags)])
-    header.append(iv)
+    if plain.count > maxEnvelopeBytes - headerLength - tagLength {
+      throw EnvelopeTooLarge(bytes: headerLength + plain.count + tagLength)
+    }
+    var out = Data(capacity: headerLength + plain.count + tagLength)
+    out.append(contentsOf: [0x4e, 0x42, 0x52, 0x31, 0x01, UInt8(flags)])
+    out.append(iv)
     do {
       let box = try AES.GCM.seal(
         plain, using: SymmetricKey(data: key), nonce: AES.GCM.Nonce(data: iv),
-        authenticating: header.prefix(6))
-      return header + box.ciphertext + box.tag
+        authenticating: out.prefix(6))
+      out.append(box.ciphertext)
+      out.append(box.tag)
+      return out
     } catch {
       throw NativeError(code: "seal_failed", message: String(describing: error))
     }

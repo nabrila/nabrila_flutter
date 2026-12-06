@@ -254,6 +254,37 @@ class NabrilaNativeApi {
     return pigeonVar_replyValue! as Uint8List;
   }
 
+  /// The `NBR1` envelope of an already-built [plain] payload, encrypted with
+  /// the phone's AES-256-GCM (hardware backed). The same bytes as `sealPayload`
+  /// for the same [key] (32 bytes), [iv] (12 bytes) and [flags] (0 to 255); an
+  /// envelope over 2 MB fails with the code `envelope_too_large` and the size
+  /// in its details. On a background queue: the platform thread is also the UI
+  /// thread.
+  Future<Uint8List> seal(
+    Uint8List plain,
+    Uint8List key,
+    Uint8List iv,
+    int flags,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.nabrila.NabrilaNativeApi.seal$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[plain, key, iv, flags],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as Uint8List;
+  }
+
   /// One H.264 MP4 of JPEG [frames], each shown at its [times] entry (ms
   /// from the first frame).
   Future<Uint8List> video(

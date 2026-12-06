@@ -8,6 +8,14 @@ import VideoToolbox
 enum VideoEncoder {
   private static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
+  /// Deletes the videos a process killed mid-encode left behind (matches Android `VideoEncoder.deleteLeftovers`).
+  static func deleteLeftovers(in directory: URL = FileManager.default.temporaryDirectory) {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    for name in names where name.hasPrefix("nabrila-") && name.hasSuffix(".mp4") {
+      try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+    }
+  }
+
   /// `frames` (JPEGs) at `times` (ms from the first frame) → MP4 bytes, one
   /// H.264 sample per frame at its time.
   /// A constant quality is used where the encoder supports it (measured on
@@ -18,7 +26,7 @@ enum VideoEncoder {
     frames: [Data], times: [Int], width rawWidth: Int, height rawHeight: Int,
     bitrate: Int, quality: Double
   ) throws -> Data {
-    guard frames.count == times.count, !frames.isEmpty else {
+    guard frames.count == times.count, !frames.isEmpty, rawWidth > 0, rawHeight > 0 else {
       throw NativeError(code: "video_args")
     }
     // Sides that are multiples of 16: H.264 works in 16-pixel blocks and
@@ -40,7 +48,8 @@ enum VideoEncoder {
       AVVideoExpectedSourceFrameRateKey: 1,
     ]
     if supportsQuality {
-      compression[AVVideoQualityKey] = quality
+      let clamped = quality.isFinite ? min(max(quality, 0.0), 1.0) : 0.5
+      compression[AVVideoQualityKey] = clamped
     } else {
       compression[AVVideoAverageBitRateKey] = bitrate
     }
@@ -83,14 +92,19 @@ enum VideoEncoder {
         usleep(2000)
         waited += 2
       }
+      guard input.isReadyForMoreMediaData else { break }
       if !adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(ms), timescale: 1000)) {
         break
       }
       last = ms
     }
+    guard last >= 0 else {
+      writer.cancelWriting()
+      throw NativeError(code: "video_empty")
+    }
     input.markAsFinished()
     // The last frame stays on screen for one more second.
-    writer.endSession(atSourceTime: CMTime(value: Int64(max(last, 0) + 1000), timescale: 1000))
+    writer.endSession(atSourceTime: CMTime(value: Int64(last + 1000), timescale: 1000))
     let done = DispatchSemaphore(value: 0)
     writer.finishWriting { done.signal() }
     done.wait()

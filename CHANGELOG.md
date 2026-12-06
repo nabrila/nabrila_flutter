@@ -1,3 +1,23 @@
+## 0.6.0
+
+- Report encryption on Android and iOS now uses the phone's native AES-256-GCM
+  (`EnvelopeSealer` via Pigeon on a background queue), falling back to pure Dart
+  (`package:cryptography`) on desktop, in tests, or if the native call is
+  unavailable. Byte-for-byte identical `NBR1` envelopes; sealing a 2 MB report
+  dropped from 98 ms to 1.48 ms on iPhone 17 Pro and from 540–590 ms to ~50 ms
+  on Samsung Galaxy A51.
+- Bundled Apple's iOS privacy manifest (`PrivacyInfo.xcprivacy`) for CocoaPods
+  and Swift Package Manager, declaring `DiskSpace` (`E174.1`) and the report
+  data categories collected when a tester taps Send.
+- Pruned tap resolution (`resolveTap`) walks the hit path with early exit
+  (falling back to a full scan only when needed), mask scanning (`scanMasks`)
+  runs in a single pass, and hot-path redaction runs in linear time.
+- The replay timer now sleeps while nothing changes on screen and wakes on the
+  existing cadence when activity resumes.
+- Hardened SDK state machines, concurrency, visual masking, privacy redaction,
+  and cross-SDK parity (aligning replay `tMs >= 0` with the viewer and locking
+  behavior with shared conformance fixtures).
+
 ## 0.5.2
 
 - No change to the SDK itself: the tests of the capture flow no longer fail on a

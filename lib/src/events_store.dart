@@ -70,6 +70,7 @@ class EventsStore {
       final text = await file.readAsString();
       final json = await _decodeOff(text);
       if (json is! Map) return const <RecordedEvent>[];
+      if (json['v'] != null && json['v'] != 1) return const <RecordedEvent>[];
       final savedAt = DateTime.tryParse('${json['savedAt']}');
       if (savedAt == null ||
           _clock().toUtc().difference(savedAt).abs() > maxAge) {

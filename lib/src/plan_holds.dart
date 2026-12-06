@@ -11,9 +11,16 @@ class PlanHolds {
   /// Reports the open capture flow handles itself; they are left alone.
   final Set<String> _claimed;
 
-  /// Some saved report waits for the plan; until one does, a send never
-  /// lists the outbox to wake them.
+  /// Some saved report waits for the plan; until one does (once scanned), a
+  /// send never lists the outbox to wake them.
   bool active = false;
+  bool _scanned = false;
+
+  /// Records what a drain pass observed on disk.
+  void markScanned(bool hasHeld) {
+    _scanned = true;
+    active = hasHeld;
+  }
 
   /// The plan refused [refused] while the tester watched: the other saved
   /// reports for the same app wait as long.
@@ -33,20 +40,24 @@ class PlanHolds {
   /// plan, the plan lets them in again (the month reset or the team
   /// upgraded), so they are due now. True when it woke any.
   Future<bool> wake(PendingReport sent) async {
-    if (!active) return false;
+    if (_scanned && !active) return false;
     final outbox = await _outbox();
     if (outbox == null) return false;
     var woke = false;
+    var remainingHeld = false;
     for (final other in await outbox.pending()) {
       if (other.sent || !other.waitsForPlan || other.name == sent.name) {
         continue;
       }
       if (_claimed.contains(other.name) || !other.sameDestination(sent)) {
+        remainingHeld = true;
         continue;
       }
       await other.retryNow();
       woke = true;
     }
+    _scanned = true;
+    active = remainingHeld;
     return woke;
   }
 }

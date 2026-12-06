@@ -190,7 +190,8 @@ void main() {
     final replay = manifest['replay']! as Map<String, Object?>;
     expect(replay['format'], 'images');
     final meta = (replay['frames']! as List).cast<Map<String, Object?>>();
-    expect(meta.map((m) => m['tMs']), [-2000, 1500]);
+    // Negative offsets before event origin are clamped to 0 so the viewer never drops frames.
+    expect(meta.map((m) => m['tMs']), [0, 1500]);
     expect(meta.map((m) => m['bytes']), [5, 6]);
     final rest = opened.png!;
     expect(rest.sublist(0, 10), screenshot);
@@ -225,7 +226,8 @@ void main() {
     expect(replay['format'], 'mp4');
     expect(replay['bytes'], 3);
     final meta = (replay['frames']! as List).cast<Map<String, Object?>>();
-    expect(meta.map((m) => m['tMs']), [-3000, -1800, -400]);
+    // Negative offsets before event origin are clamped to 0; video vMs preserves real spacing.
+    expect(meta.map((m) => m['tMs']), [0, 0, 0]);
     expect(meta.map((m) => m['vMs']), [0, 1200, 2600]);
     expect(opened.png!.sublist(10), [9, 9, 9]);
     // What recording cost the phone travels with the replay.

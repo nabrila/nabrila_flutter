@@ -9,10 +9,14 @@ package com.nabrila.core
 internal class ShakeRule {
   private val times = ArrayDeque<Long>()
   private val strong = ArrayDeque<Boolean>()
-  private var lastShake = 0L
+  private var lastShake = Long.MIN_VALUE
 
   /** [magnitude] in m/s² at [nowMs]; true once per shake. */
   fun isShake(nowMs: Long, magnitude: Float): Boolean {
+    if (times.isNotEmpty() && nowMs < times.last()) {
+      times.clear()
+      strong.clear()
+    }
     times.addLast(nowMs)
     strong.addLast(magnitude > THRESHOLD)
     while (times.isNotEmpty() && nowMs - times.first() > WINDOW_MS) {
@@ -21,7 +25,9 @@ internal class ShakeRule {
     }
     if (times.size < 4 || nowMs - times.first() < WINDOW_MS / 2) return false
     if (strong.count { it } * 4 < times.size * 3) return false
-    if (nowMs - lastShake < COOLDOWN_MS) return false
+    if (lastShake != Long.MIN_VALUE && nowMs >= lastShake && nowMs - lastShake < COOLDOWN_MS) {
+      return false
+    }
     lastShake = nowMs
     times.clear()
     strong.clear()

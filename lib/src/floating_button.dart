@@ -29,12 +29,13 @@ class _FloatingReportButtonState extends State<FloatingReportButton> {
     final size =
         MediaQuery.maybeSizeOf(context) ??
         View.of(context).physicalSize / View.of(context).devicePixelRatio;
+    final clamped = clampButtonOffset(_offset, size);
     return Positioned(
-      right: _offset.dx,
-      bottom: _offset.dy,
+      right: clamped.dx,
+      bottom: clamped.dy,
       child: GestureDetector(
         onPanUpdate: (d) => setState(() {
-          _offset = clampButtonOffset(_offset - d.delta, size);
+          _offset = clampButtonOffset(clamped - d.delta, size);
         }),
         child: Semantics(
           button: true,

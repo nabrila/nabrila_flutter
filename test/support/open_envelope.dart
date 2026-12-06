@@ -24,7 +24,8 @@ class OpenProblem implements Exception {
 }
 
 Future<OpenedReport> openEnvelope(Uint8List bytes, Uint8List key) async {
-  if (bytes.length < 18 + 16 ||
+  if (bytes.length > 2097152 ||
+      bytes.length < 18 + 16 ||
       bytes[0] != 0x4e ||
       bytes[1] != 0x42 ||
       bytes[2] != 0x52 ||
@@ -54,7 +55,9 @@ Future<OpenedReport> openEnvelope(Uint8List bytes, Uint8List key) async {
   }
   if (plain.length < 4) throw OpenProblem('payload');
   final jsonLength = ByteData.sublistView(plain).getUint32(0, Endian.big);
-  if (4 + jsonLength > plain.length) throw OpenProblem('payload');
+  if (jsonLength == 0 || jsonLength > plain.length - 4) {
+    throw OpenProblem('payload');
+  }
   var json = plain.sublist(4, 4 + jsonLength);
   if (flags & 1 == 1) json = Uint8List.fromList(gzip.decode(json));
   final manifest = jsonDecode(utf8.decode(json));

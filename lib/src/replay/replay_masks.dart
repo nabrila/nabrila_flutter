@@ -1,7 +1,10 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../design_widgets.dart';
 import '../masking/mask_shape.dart';
 import '../masking/mask_walk.dart';
+import '../masking/surface.dart';
 import '../masking/text_shapes.dart';
 import '../mask.dart';
 
@@ -43,41 +46,56 @@ MaskScan scanMasks(
   final shapes = <MaskShape>[];
   final native = <Rect>[];
   var frozen = false;
-  var queue = <Element>[];
-  root.visitChildElements(queue.add);
-  while (queue.isNotEmpty) {
-    final current = queue;
-    queue = <Element>[];
-    for (final element in current) {
-      final widget = element.widget;
-      if (paintsNothing(widget)) continue;
-      if (widget is SnapshotWidget && widget.controller.allowSnapshotting) {
-        frozen = true;
-      }
-      if (widget is NabrilaMask) {
-        shapes.addAll(maskShapes(element, rootBox));
-        continue;
-      }
-      if (widget is EditableText) {
-        shapes.addAll(fieldShapes(element, rootBox));
-        continue;
-      }
-      if ((maskText && widget is RichText) ||
-          (maskImages && widget is RawImage)) {
-        shapes.addAll(leafShapes(element, rootBox));
-        continue;
-      }
-      if (isNativeView(widget)) {
-        final box = element.renderObject;
-        final rect = box is RenderBox ? placeIn(box, rootBox) : null;
-        if (rect != null && rect.overlaps(bounds)) {
-          native.add(rect.intersect(bounds));
-        }
-        continue;
-      }
-      element.debugVisitOnstageChildren(queue.add);
+  final rootSurface = surfaceAfter(root.widget, surfaceBehind(root));
+
+  void visit(Element element, Color? surface) {
+    final widget = element.widget;
+    if (paintsNothing(widget)) return;
+    if (widget is SnapshotWidget && widget.controller.allowSnapshotting) {
+      frozen = true;
     }
+    if (widget is NabrilaMask) {
+      shapes.addAll(
+        maskShapes(element, rootBox, surface: surface, knownSurface: true),
+      );
+      return;
+    }
+    if (widget is EditableText) {
+      shapes.addAll(
+        fieldShapes(element, rootBox, surface: surface, knownSurface: true),
+      );
+      return;
+    }
+    if ((maskText && widget is RichText) ||
+        (maskImages && widget is RawImage)) {
+      shapes.addAll(
+        leafShapes(element, rootBox, surface: surface, knownSurface: true),
+      );
+      return;
+    }
+    if (maskImages) {
+      final obj = element.renderObject;
+      final decorated =
+          hasDecorationImage(inkDecoration(widget)) ||
+          (obj is RenderDecoratedBox && hasDecorationImage(obj.decoration));
+      if (decorated && obj is RenderBox) {
+        final cover = coverOf(obj, rootBox, surface);
+        if (cover != null) shapes.add(cover);
+      }
+    }
+    if (isNativeView(widget)) {
+      final box = element.renderObject;
+      final rect = box is RenderBox ? placeIn(box, rootBox) : null;
+      if (rect != null && rect.overlaps(bounds)) {
+        native.add(rect.intersect(bounds));
+      }
+      return;
+    }
+    final nextSurface = surfaceAfter(widget, surface);
+    element.debugVisitOnstageChildren((child) => visit(child, nextSurface));
   }
+
+  root.visitChildElements((child) => visit(child, rootSurface));
   return MaskScan(shapes, frozen: frozen, native: native);
 }
 

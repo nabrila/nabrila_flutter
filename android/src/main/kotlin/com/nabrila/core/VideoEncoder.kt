@@ -48,11 +48,12 @@ internal class VideoEncoder(private val cacheDir: File) {
     bitrate: Int,
     quality: Double,
   ): ByteArray {
-    require(frames.isNotEmpty() && frames.size == times.size)
+    require(frames.isNotEmpty() && frames.size == times.size && width > 0 && height > 0)
+    val clampedQuality = if (quality.isFinite()) quality.coerceIn(0.0, 1.0) else 0.5
     val errors = mutableListOf<String>()
     for (name in avcEncoders()) {
       try {
-        return encodeWith(name, frames, times, width, height, bitrate, quality)
+        return encodeWith(name, frames, times, width, height, bitrate, clampedQuality)
       } catch (e: Throwable) {
         if (e is OutOfMemoryError) throw e
         // A video that does not match its frames lands here too: Google's

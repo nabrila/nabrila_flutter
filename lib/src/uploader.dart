@@ -56,6 +56,9 @@ const Duration _timeout = Duration(seconds: 30);
 /// moving is cut then, however long the whole upload may take.
 const Duration idleTimeout = Duration(seconds: 30);
 
+/// Largest response body kept from the API (matches native uploaders' 64 KB cap).
+const int _maxReplyBytes = 64 * 1024;
+
 /// Time allowed to send [bytes]: 30 seconds plus one per 16 KB, so a 2 MB
 /// report still goes out over a weak 2G link (about 130 kbps) instead of
 /// being cut and sent again from the start.
@@ -77,6 +80,7 @@ Future<UploadResult> uploadReport({
   required SealedReport sealed,
   bool keepKeyOnDevice = false,
   Duration idle = idleTimeout,
+  DateTime Function()? clock,
   @visibleForTesting Duration? total,
   @visibleForTesting Duration? ceiling,
 }) async {
@@ -91,7 +95,7 @@ Future<UploadResult> uploadReport({
     ceiling: ceiling,
   );
   if (response.statusCode != 201 && response.statusCode != 200) {
-    throw _failure(response);
+    throw _failure(response, (clock ?? DateTime.now)());
   }
 
   // A 2xx that is not our JSON (a captive portal's login page, a proxy)
@@ -251,6 +255,7 @@ Future<http.Response> _send(
 
   final request =
       http.AbortableStreamedRequest(method, url, abortTrigger: abort.future)
+        ..followRedirects = false
         ..headers['Content-Type'] = contentType
         ..headers['X-Nabrila-Client'] = clientHeader
         ..headers.addAll(headers)
@@ -270,11 +275,33 @@ Future<http.Response> _send(
     );
     final streamed = await Future.any([client.send(request), aborted]);
     final bytes = BytesBuilder(copy: false);
-    final reading = streamed.stream.forEach((chunk) {
-      moved();
-      bytes.add(chunk);
-    });
-    await Future.any([reading, aborted]);
+    final readingDone = Completer<void>();
+    late final StreamSubscription<List<int>> sub;
+    sub = streamed.stream.listen(
+      (chunk) {
+        moved();
+        final room = _maxReplyBytes - bytes.length;
+        if (room > 0) {
+          bytes.add(chunk.length <= room ? chunk : chunk.sublist(0, room));
+        }
+        if (bytes.length >= _maxReplyBytes) {
+          unawaited(sub.cancel());
+          if (!readingDone.isCompleted) readingDone.complete();
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!readingDone.isCompleted) readingDone.completeError(error, stack);
+      },
+      onDone: () {
+        if (!readingDone.isCompleted) readingDone.complete();
+      },
+      cancelOnError: true,
+    );
+    try {
+      await Future.any([readingDone.future, aborted]);
+    } finally {
+      unawaited(sub.cancel());
+    }
     return http.Response.bytes(
       bytes.takeBytes(),
       streamed.statusCode,
@@ -282,7 +309,7 @@ Future<http.Response> _send(
       request: streamed.request,
       reasonPhrase: streamed.reasonPhrase,
     );
-  } on Exception {
+  } on Object {
     throw UploadException(UploadFailure.network);
   } finally {
     finished = true;
@@ -326,7 +353,44 @@ const Map<String, UploadFailure> _waitForPlan = {
 /// away than 31 days. Other codes wait an hour at most.
 const Duration _longestPlanWait = Duration(days: 32);
 
-UploadException _failure(http.Response response) {
+final RegExp _intRetryAfter = RegExp(r'^[+-]?\d+$');
+
+DateTime _nextMonthUtc(DateTime now) {
+  final utc = now.toUtc();
+  return utc.month == 12
+      ? DateTime.utc(utc.year + 1, 1, 1)
+      : DateTime.utc(utc.year, utc.month + 1, 1);
+}
+
+/// Fallback when a proxy drops `Retry-After`; matches `uploadRetryAfter` in
+/// `src/lib/engine/report-rules.ts` and `packages/nabrila-core-js/src/upload-failure.ts`.
+int? _uploadRetryAfter(String code, int status, DateTime now) {
+  switch (code) {
+    case 'rate_limited':
+      return 60;
+    case 'app_cap':
+      return 3600;
+    case 'quota':
+      final utc = now.toUtc();
+      final ms = _nextMonthUtc(utc).difference(utc).inMilliseconds;
+      return math.max(1, (ms + 999) ~/ 1000);
+    case 'plan_limit':
+      return 86400;
+    default:
+      return status == 503 ? 30 : null;
+  }
+}
+
+String _headerValue(Map<String, String> headers, String lowerName) {
+  final direct = headers[lowerName];
+  if (direct != null) return direct;
+  for (final entry in headers.entries) {
+    if (entry.key.toLowerCase() == lowerName) return entry.value;
+  }
+  return '';
+}
+
+UploadException _failure(http.Response response, DateTime now) {
   // The contract says `{"error": "<code>"}`; `reason` is accepted too.
   String? code;
   try {
@@ -341,7 +405,14 @@ UploadException _failure(http.Response response) {
   final status = response.statusCode;
   final plan = _waitForPlan[code];
   final ceiling = plan == null ? 3600 : _longestPlanWait.inSeconds;
-  final seconds = int.tryParse(response.headers['retry-after']?.trim() ?? '');
+  final header = _headerValue(response.headers, 'retry-after').trim();
+  final int? seconds;
+  if (_intRetryAfter.hasMatch(header)) {
+    final parsed = int.tryParse(header);
+    seconds = parsed ?? (header.startsWith('-') ? -1 : ceiling);
+  } else {
+    seconds = _uploadRetryAfter(code ?? '', status, now);
+  }
   final retryAfter = seconds == null || seconds < 0
       ? null
       : Duration(seconds: seconds.clamp(0, ceiling));

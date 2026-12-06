@@ -86,7 +86,9 @@ class ReplayGovernor {
 
   /// Records how long one capture took, in milliseconds.
   void captured(num ms) {
-    _averageMs = _averageMs == 0 ? ms.toDouble() : _averageMs * 0.7 + ms * 0.3;
+    final value = ms.toDouble();
+    if (!value.isFinite || value < 0) return;
+    _averageMs = _averageMs == 0 ? value : _averageMs * 0.7 + value * 0.3;
     if (_averageMs > slowMs && _level < 2) {
       _level++;
     } else if (_averageMs < slowMs / 2 && _level > 0) {

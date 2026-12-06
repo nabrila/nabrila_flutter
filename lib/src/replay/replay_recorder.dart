@@ -80,8 +80,16 @@ class ReplayRecorder with WidgetsBindingObserver {
   Timer? _signalsTimer;
 
   BuildContext? Function()? _boundary;
+
+  /// The check that looks for a due frame every [tickInterval]. It sleeps
+  /// (null) while the app is still: a frame or a tap wakes it, on the same
+  /// beat it would have had if it never slept ([_align], [_gridOrigin]).
   Timer? _timer;
+  Timer? _align;
+  DateTime? _gridOrigin;
+  bool _started = false;
   int _bytes = 0;
+  int _generation = 0;
   bool _running = false;
   bool _hooked = false;
   bool _paused = false;
@@ -103,12 +111,14 @@ class ReplayRecorder with WidgetsBindingObserver {
 
   /// The frames to send with a report made now, or null when there are none
   /// or the phone is short of disk: the report then goes without a video and
-  /// never fails for it. [origin] is the instant `tMs` counts from.
-  ReplayTake? takeFor(DateTime origin) {
+  /// never fails for it. [origin] is the instant `tMs` counts from; when null
+  /// (a 0-event report), the first frame's timestamp is used.
+  ReplayTake? takeFor(DateTime? origin) {
     if (_frames.isEmpty || !videoAllowed) return null;
+    final taken = frames;
     return ReplayTake(
-      frames: frames,
-      origin: origin,
+      frames: taken,
+      origin: origin ?? taken.first.at,
       quality: options.videoQuality,
       cost: stats.toJson(),
     );
@@ -131,12 +141,11 @@ class ReplayRecorder with WidgetsBindingObserver {
     }
     unawaited(
       _codec.supported().then((ok) {
-        if (!_running || _timer != null) return;
+        if (!_running || _started) return;
         if (!ok) return detach();
-        _timer = Timer.periodic(
-          tickInterval,
-          (_) => SdkGuard.run('replay.tick', _tick),
-        );
+        _started = true;
+        _gridOrigin = _clock();
+        _startChecks();
         unawaited(readSignals());
         _signalsTimer = Timer.periodic(
           signalsInterval,
@@ -158,8 +167,13 @@ class ReplayRecorder with WidgetsBindingObserver {
 
   void detach() {
     _running = false;
+    _generation++;
+    _started = false;
+    _gridOrigin = null;
     _timer?.cancel();
     _timer = null;
+    _align?.cancel();
+    _align = null;
     _signalsTimer?.cancel();
     _signalsTimer = null;
     _boundary = null;
@@ -172,9 +186,11 @@ class ReplayRecorder with WidgetsBindingObserver {
   void resume() {
     _paused = false;
     _dirty = true;
+    _wake();
   }
 
   void clear() {
+    _generation++;
     _frames.clear();
     _bytes = 0;
   }
@@ -185,6 +201,7 @@ class ReplayRecorder with WidgetsBindingObserver {
       _foreground = state == AppLifecycleState.resumed;
       if (_foreground) {
         _dirty = true;
+        _wake();
         // The phone may have changed while the app was away.
         unawaited(readSignals());
       }
@@ -192,7 +209,47 @@ class ReplayRecorder with WidgetsBindingObserver {
   }
 
   void _onFrame(Duration _) {
-    if (!_ownFrame) _dirty = true;
+    if (_ownFrame) return;
+    _dirty = true;
+    _wake();
+  }
+
+  void _startChecks() {
+    _timer = Timer.periodic(tickInterval, (_) => _check());
+  }
+
+  /// One beat of the check: take a frame if one is due, and go back to sleep
+  /// if the app is still and nothing is being captured.
+  void _check() => SdkGuard.run('replay.tick', () {
+    _tick();
+    if (!_dirty && !_anchor && !_busy) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  });
+
+  /// Something wants a frame ([_dirty] or [_anchor] was just set): if the
+  /// check is asleep, it wakes at its next beat, the one it would have had if
+  /// it had been running all along, so a frame is never taken later than it
+  /// would have been.
+  void _wake() {
+    final origin = _gridOrigin;
+    if (!_started || origin == null || _timer != null || _align != null) {
+      return;
+    }
+    final sinceStart = _clock().difference(origin);
+    final intoBeat = sinceStart.inMicroseconds % tickInterval.inMicroseconds;
+    // Never a negative or empty wait (the clock went back, or this is the
+    // very instant of a beat that has just passed).
+    final wait = sinceStart.isNegative || intoBeat == 0
+        ? tickInterval
+        : tickInterval - Duration(microseconds: intoBeat);
+    _align = Timer(wait, () {
+      _align = null;
+      if (!_started) return;
+      _startChecks();
+      _check();
+    });
   }
 
   /// A tap ([tap] true) or a screen change. Frames come every
@@ -203,6 +260,7 @@ class ReplayRecorder with WidgetsBindingObserver {
       _burstUntil = _clock().add(burstLength);
       if (!tap) return;
       _anchor = true;
+      _wake();
       _tick();
     });
   }
@@ -215,8 +273,12 @@ class ReplayRecorder with WidgetsBindingObserver {
     // the rate.
     if (interval > options.frameInterval) return interval;
     final until = _burstUntil;
-    if (until != null && now.isBefore(until)) {
-      return burstInterval < interval ? burstInterval : interval;
+    if (until != null) {
+      final remaining = until.difference(now);
+      // Ignore a stale future window if the clock jumped backwards past burstLength.
+      if (remaining > Duration.zero && remaining <= burstLength) {
+        return burstInterval < interval ? burstInterval : interval;
+      }
     }
     return interval;
   }
@@ -226,7 +288,10 @@ class ReplayRecorder with WidgetsBindingObserver {
     if (!_dirty && !_anchor) return;
     final now = _clock();
     final last = _last;
-    if (last != null && now.difference(last) < _wait(now)) return;
+    if (last != null) {
+      final elapsed = now.difference(last);
+      if (!elapsed.isNegative && elapsed < _wait(now)) return;
+    }
     final keep = _anchor;
     _askedAt = now;
     _busy = true;
@@ -305,6 +370,7 @@ class ReplayRecorder with WidgetsBindingObserver {
         _dirty = true;
         _anchor = _anchor || keep;
         _busy = false;
+        _wake();
         return null;
       }
       final density =
@@ -322,6 +388,7 @@ class ReplayRecorder with WidgetsBindingObserver {
       return null;
     }
     sync.stop();
+    final generation = _generation;
     return _finish(
       pending,
       scan.shapes,
@@ -330,6 +397,7 @@ class ReplayRecorder with WidgetsBindingObserver {
       at,
       sync,
       total,
+      generation: generation,
       keep: keep,
     );
   }
@@ -342,6 +410,7 @@ class ReplayRecorder with WidgetsBindingObserver {
     DateTime at,
     Stopwatch sync,
     Stopwatch total, {
+    required int generation,
     bool keep = false,
   }) async {
     try {
@@ -369,6 +438,8 @@ class ReplayRecorder with WidgetsBindingObserver {
         stats.failures++;
         return;
       }
+      // Drop the frame if clear() or detach() ran while encoding was in flight.
+      if (generation != _generation || !_running) return;
       total.stop();
       // The governor hears how long the whole capture took, to step down
       // when the phone is slow and back up when it is fast again.
@@ -399,8 +470,9 @@ class ReplayRecorder with WidgetsBindingObserver {
         ),
       );
       _bytes += bytes.length;
-      while (_frames.length > options.maxFrames ||
-          _bytes > options.maxMemoryBytes) {
+      while (_frames.isNotEmpty &&
+          (_frames.length > options.maxFrames ||
+              _bytes > options.maxMemoryBytes)) {
         _bytes -= _frames.removeFirst().bytes.length;
       }
     } on Object {

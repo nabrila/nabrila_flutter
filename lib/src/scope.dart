@@ -86,7 +86,11 @@ class _NabrilaScopeState extends State<NabrilaScope>
   /// records and uploads nothing.
   Future<void> _startDeferred(NabrilaRuntime runtime) async {
     final sdk = await runtime.config.cachedSdk();
-    if (!mounted || SdkGuard.isOff) return;
+    if (!mounted ||
+        SdkGuard.isOff ||
+        !identical(NabrilaRuntime.current, runtime)) {
+      return;
+    }
     if (!sdk.enabled) {
       // Reports already saved stay on disk.
       SdkGuard.disable('remote switch: sdk.enabled is false');
@@ -123,7 +127,13 @@ class _NabrilaScopeState extends State<NabrilaScope>
             runtime.replay = null;
           },
           enableReplay: () {
-            if (recorder == null || runtime.replay != null || !mounted) return;
+            if (recorder == null ||
+                runtime.replay != null ||
+                !mounted ||
+                SdkGuard.isOff ||
+                !identical(NabrilaRuntime.current, runtime)) {
+              return;
+            }
             runtime.replay = recorder
               ..attach(() => _boundaryKey.currentContext);
           },
@@ -218,19 +228,36 @@ class _NabrilaScopeState extends State<NabrilaScope>
   Future<void> _open() async {
     final runtime = NabrilaRuntime.current;
     final boundary = _boundaryKey.currentContext?.findRenderObject();
-    if (_busy || runtime == null || boundary is! RenderRepaintBoundary) return;
+    if (_busy ||
+        _capture != null ||
+        runtime == null ||
+        boundary is! RenderRepaintBoundary) {
+      return;
+    }
     _busy = true;
+    ScreenCapture? capture;
+    ReplayRecorder? pausedRecorder;
+    var handedOff = false;
     try {
       final view = View.of(context);
-      final capture = await captureBoundary(
+      capture = await captureBoundary(
         boundary,
         view.devicePixelRatio,
         root: _boundaryKey.currentContext as Element?,
         nativeLabel: _strings.nativeView,
       );
-      if (!mounted) return;
-      if (capture == null) return;
+      if (capture == null ||
+          !mounted ||
+          SdkGuard.isOff ||
+          !identical(NabrilaRuntime.current, runtime)) {
+        return;
+      }
       final app = await _appInfo();
+      if (!mounted ||
+          SdkGuard.isOff ||
+          !identical(NabrilaRuntime.current, runtime)) {
+        return;
+      }
       final frozen = EventBuffer();
       for (final event in runtime.buffer.snapshot()) {
         frozen.add(event);
@@ -238,10 +265,14 @@ class _NabrilaScopeState extends State<NabrilaScope>
       final capturedAt = runtime.now();
       final route = runtime.activeRoute;
       final appContext = Map.of(runtime.context);
-      final recorder = runtime.replay?..pause();
+      final recorder = runtime.replay;
+      if (recorder != null) {
+        recorder.pause();
+        pausedRecorder = recorder;
+      }
       // A phone short of disk sends the report without a video: it never
       // fails for it.
-      final replay = recorder?.takeFor(frozen.origin ?? capturedAt);
+      final replay = recorder?.takeFor(frozen.origin);
       // The video is built while the person writes the note.
       if (replay != null) unawaited(replay.video());
       final device = DeviceInfo(
@@ -253,7 +284,6 @@ class _NabrilaScopeState extends State<NabrilaScope>
         textScaleFactor: view.platformDispatcher.textScaleFactor,
         locale: view.platformDispatcher.locale.toLanguageTag(),
       );
-      if (!mounted) return;
       final frames = recorder?.frames ?? const <ReplayFrame>[];
       setState(() {
         _capture = capture;
@@ -277,7 +307,12 @@ class _NabrilaScopeState extends State<NabrilaScope>
           events: frozen,
         );
       });
+      handedOff = true;
     } finally {
+      if (!handedOff) {
+        capture?.dispose();
+        pausedRecorder?.resume();
+      }
       _busy = false;
     }
   }

@@ -105,18 +105,24 @@ List<MaskShape>? _bars(
 }) {
   if (boxes.isEmpty) return null;
   final lines = <Rect>[];
-  final sorted = [...boxes]..sort((a, b) => a.bottom.compareTo(b.bottom));
-  for (final b in sorted) {
-    final r = b.toRect();
+  if (boxes.length == 1) {
+    final r = boxes[0].toRect();
     if (!r.isFinite) return null;
-    // Same line when it is within half a pixel or its middle falls inside.
-    if (lines.isNotEmpty &&
-        ((lines.last.bottom - r.bottom).abs() <= 0.5 ||
-            (r.center.dy > lines.last.top &&
-                r.center.dy < lines.last.bottom))) {
-      lines.last = lines.last.expandToInclude(r);
-    } else {
-      lines.add(r);
+    lines.add(r);
+  } else {
+    final sorted = [...boxes]..sort((a, b) => a.bottom.compareTo(b.bottom));
+    for (final b in sorted) {
+      final r = b.toRect();
+      if (!r.isFinite) return null;
+      // Same line when it is within half a pixel or its middle falls inside.
+      if (lines.isNotEmpty &&
+          ((lines.last.bottom - r.bottom).abs() <= 0.5 ||
+              (r.center.dy > lines.last.top &&
+                  r.center.dy < lines.last.bottom))) {
+        lines.last = lines.last.expandToInclude(r);
+      } else {
+        lines.add(r);
+      }
     }
   }
   if (fixedWidth != null) {
@@ -124,6 +130,13 @@ List<MaskShape>? _bars(
     lines
       ..clear()
       ..add(all);
+  }
+  if (!box.attached || !box.hasSize) return null;
+  final Matrix4 transform;
+  try {
+    transform = box.getTransformTo(boundary);
+  } on Object {
+    return null;
   }
   final view = Offset.zero & box.size;
   final bounds = Offset.zero & boundary.size;
@@ -170,8 +183,8 @@ List<MaskShape>? _bars(
               );
       }
     }
-    final placed = placeIn(box, boundary, clipped);
-    if (placed == null) return null;
+    final placed = MatrixUtils.transformRect(transform, clipped);
+    if (!placed.isFinite) return null;
     final grown = Rect.fromLTRB(
       placed.left - line.height * 0.12,
       placed.top - 1,

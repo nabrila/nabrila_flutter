@@ -88,18 +88,91 @@ void main() {
     );
   });
 
-  test('a payload that fits exactly under the cap is accepted', () async {
+  test('a payload that fits exactly under the cap is accepted and one byte more is rejected', () async {
     final iv = Uint8List(12);
     final key = Uint8List(32);
     // envelope = 18 header + payload + 16 tag.
-    final plain = Uint8List(maxEnvelopeBytes - 18 - 16);
+    final room = maxEnvelopeBytes - 18 - 16;
     final envelope = await sealPayload(
-      plain: plain,
+      plain: Uint8List(room),
       key: key,
       iv: iv,
       flags: 0,
     );
     expect(envelope.length, maxEnvelopeBytes);
+    await expectLater(
+      sealPayload(plain: Uint8List(room + 1), key: key, iv: iv, flags: 0),
+      throwsA(
+        isA<EnvelopeTooLargeException>().having(
+          (e) => e.bytes,
+          'bytes',
+          maxEnvelopeBytes + 1,
+        ),
+      ),
+    );
+  });
+
+  test('rejects bad key, IV and flags sizes like the native sealers', () async {
+    final plain = Uint8List.fromList([1]);
+    await expectLater(
+      sealPayload(
+        plain: plain,
+        key: Uint8List(31),
+        iv: Uint8List(12),
+        flags: 0,
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      sealPayload(
+        plain: plain,
+        key: Uint8List(32),
+        iv: Uint8List(11),
+        flags: 0,
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      sealPayload(
+        plain: plain,
+        key: Uint8List(32),
+        iv: Uint8List(12),
+        flags: 256,
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      sealPayload(
+        plain: plain,
+        key: Uint8List(32),
+        iv: Uint8List(12),
+        flags: -1,
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('seals 0-byte and 1-byte plaintexts cleanly', () async {
+    final key = Uint8List(32);
+    final iv = Uint8List(12);
+    expect(
+      (await sealPayload(
+        plain: Uint8List(0),
+        key: key,
+        iv: iv,
+        flags: 0,
+      )).length,
+      34,
+    );
+    expect(
+      (await sealPayload(
+        plain: Uint8List.fromList([42]),
+        key: key,
+        iv: iv,
+        flags: 0,
+      )).length,
+      35,
+    );
   });
 
   test('share link puts the key in the fragment, base64url, no padding', () {

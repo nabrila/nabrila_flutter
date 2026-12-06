@@ -73,6 +73,10 @@ abstract interface class PendingStore {
   /// Writes the report's state down, one write at a time.
   Future<void> save(PendingReport report);
 
+  /// Merges [shown] / [keyPending] against the latest on-disk state and
+  /// deletes the report once settled.
+  Future<void> update(PendingReport report, {bool? shown, bool? keyPending});
+
   /// Deletes the report.
   Future<void> remove(PendingReport report);
 
@@ -97,25 +101,30 @@ class PendingReport {
     PendingStore store,
     String name,
     Map<Object?, Object?> json,
-  ) =>
-      PendingReport(
-          store,
-          name,
-          key: base64Decode(json['key'] as String),
-          appKey: json['appKey'] as String,
-          endpoint: json['endpoint'] as String,
-          createdAt: DateTime.parse(json['createdAt'] as String),
-          nextAt: DateTime.parse(json['nextAt'] as String),
-        )
-        ..attempts = json['attempts'] as int
-        ..sentId = json['sentId'] as String?
-        ..expiresAt = json['expiresAt'] as String?
-        ..keyPending = json['keyPending'] == true
-        ..keyToken = json['keyToken'] is String
-            ? json['keyToken'] as String
-            : null
-        ..shown = json['shown'] == true
-        ..waitsForPlan = json['waitsForPlan'] == true;
+  ) {
+    final attempts = json['attempts'] as int;
+    if (attempts < 0) {
+      throw const FormatException('negative attempts');
+    }
+    return PendingReport(
+        store,
+        name,
+        key: base64Decode(json['key'] as String),
+        appKey: json['appKey'] as String,
+        endpoint: json['endpoint'] as String,
+        createdAt: DateTime.parse(json['createdAt'] as String),
+        nextAt: DateTime.parse(json['nextAt'] as String),
+      )
+      ..attempts = attempts
+      ..sentId = json['sentId'] as String?
+      ..expiresAt = json['expiresAt'] as String?
+      ..keyPending = json['keyPending'] == true
+      ..keyToken = json['keyToken'] is String
+          ? json['keyToken'] as String
+          : null
+      ..shown = json['shown'] == true
+      ..waitsForPlan = json['waitsForPlan'] == true;
+  }
 
   final PendingStore _store;
   final String name;
@@ -191,12 +200,14 @@ class PendingReport {
     if (waitsForPlan) {
       this.waitsForPlan = true;
       var wait = retryAfter ?? maxPlanWait;
+      if (wait.isNegative) wait = Duration.zero;
       if (wait > maxPlanWait) wait = maxPlanWait;
       final spread = planSpread.inMilliseconds * _store.random.nextDouble();
       nextAt = _store.now().add(wait + Duration(milliseconds: spread.round()));
       return _save();
     }
-    final base = Duration(seconds: 30 * (1 << min(attempts - 1, 7)));
+    final shift = max(0, min(attempts - 1, 7));
+    final base = Duration(seconds: 30 * (1 << shift));
     final capped = base > maxWait ? maxWait : base;
     var wait = withJitter(capped, _store.random);
     if (retryAfter != null && retryAfter > wait) wait = retryAfter;
@@ -245,14 +256,10 @@ class PendingReport {
     await _store.dropEnvelope(this);
   }
 
-  /// Saves [shown] and [keyPending], and deletes the entry once settled.
-  Future<void> update({bool? shown, bool? keyPending}) async {
-    if (shown != null) this.shown = shown;
-    if (keyPending != null) this.keyPending = keyPending;
-    if (!this.keyPending) keyToken = null;
-    if (settled) return remove();
-    await _save();
-  }
+  /// Saves [shown] and [keyPending] against the latest on-disk state, and
+  /// deletes the entry once settled.
+  Future<void> update({bool? shown, bool? keyPending}) =>
+      _store.update(this, shown: shown, keyPending: keyPending);
 
   /// Deletes the report.
   Future<void> remove() => _store.remove(this);

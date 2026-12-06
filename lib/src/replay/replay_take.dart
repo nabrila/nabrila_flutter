@@ -40,7 +40,12 @@ class ReplayTake {
     // Only JPEGs shaped like the last frame: a rotation or a new aspect
     // ratio starts over, but a smaller scale (the governor's steps) does not.
     final last = frames.isEmpty ? null : frames.last;
-    if (last == null || last.format != 'jpeg') return null;
+    if (last == null ||
+        last.format != 'jpeg' ||
+        last.width <= 0 ||
+        last.height <= 0) {
+      return null;
+    }
     var start = frames.length - 1;
     while (start > 0 && _sameShape(frames[start - 1], last)) {
       start--;
@@ -54,16 +59,21 @@ class ReplayTake {
     final size = run.reduce(
       (a, b) => b.width * b.height > a.width * a.height ? b : a,
     );
-    final bytes = await _codec
-        .video(
-          [for (final f in run) f.bytes],
-          times,
-          size.width,
-          size.height,
-          quality: quality,
-        )
-        .timeout(videoTimeout, onTimeout: () => null);
-    if (bytes == null) return null;
+    Uint8List? bytes;
+    try {
+      bytes = await _codec
+          .video(
+            [for (final f in run) f.bytes],
+            times,
+            size.width,
+            size.height,
+            quality: quality,
+          )
+          .timeout(videoTimeout, onTimeout: () => null);
+    } on Object {
+      bytes = null;
+    }
+    if (bytes == null || bytes.isEmpty) return null;
     return ReplayVideo(
       bytes: bytes,
       frames: run,
@@ -103,7 +113,13 @@ const double aspectTolerance = 0.02;
 
 /// Whether [f] is a JPEG with the orientation and aspect ratio of [last].
 bool _sameShape(ReplayFrame f, ReplayFrame last) {
-  if (f.format != 'jpeg') return false;
+  if (f.format != 'jpeg' ||
+      f.width <= 0 ||
+      f.height <= 0 ||
+      last.width <= 0 ||
+      last.height <= 0) {
+    return false;
+  }
   if ((f.width > f.height) != (last.width > last.height)) return false;
   final ratio = last.width / last.height;
   return (f.width / f.height - ratio).abs() <= aspectTolerance * ratio;
@@ -132,6 +148,7 @@ List<int> videoTimes(List<ReplayFrame> frames) {
 
 /// The newest [frames] whose bytes fit in [budget], oldest first.
 List<ReplayFrame> framesWithin(List<ReplayFrame> frames, int budget) {
+  if (budget <= 0) return const [];
   final kept = <ReplayFrame>[];
   var used = 0;
   for (final frame in frames.reversed) {

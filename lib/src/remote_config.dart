@@ -80,8 +80,11 @@ class RemoteConfig {
       final wasBlocked = model.isNotEmpty && _blocked(kept, model);
       if (wasBlocked) disableReplay();
       final fetchedAt = DateTime.tryParse('${kept?['fetchedAt']}');
+      final rawRefresh = kept?['refreshAfterSeconds'];
       final refresh = Duration(
-        seconds: (kept?['refreshAfterSeconds'] as num?)?.toInt() ?? 0,
+        seconds: rawRefresh is num && rawRefresh.isFinite
+            ? rawRefresh.clamp(0, 7 * 86400).toInt()
+            : 0,
       );
       final now = _clock().toUtc();
       if (kept != null &&
@@ -170,8 +173,30 @@ class RemoteConfig {
 }
 
 /// Whether [model] (`"manufacturer model"`, lowercase) matches [pattern], a
-/// lowercase glob where `*` stands for anything.
+/// lowercase glob where `*` stands for anything. Linear-space two-pointer
+/// matcher (immune to regex backtracking on repeated `*`).
 bool matchesDevice(String pattern, String model) {
-  final parts = pattern.toLowerCase().split('*').map(RegExp.escape);
-  return RegExp('^${parts.join('.*')}\$').hasMatch(model);
+  final p = pattern.toLowerCase();
+  var pi = 0;
+  var mi = 0;
+  var star = -1;
+  var match = 0;
+  while (mi < model.length) {
+    if (pi < p.length && p.codeUnitAt(pi) == model.codeUnitAt(mi)) {
+      pi++;
+      mi++;
+    } else if (pi < p.length && p.codeUnitAt(pi) == 42 /* '*' */ ) {
+      star = pi++;
+      match = mi;
+    } else if (star != -1) {
+      pi = star + 1;
+      mi = ++match;
+    } else {
+      return false;
+    }
+  }
+  while (pi < p.length && p.codeUnitAt(pi) == 42 /* '*' */ ) {
+    pi++;
+  }
+  return pi == p.length;
 }

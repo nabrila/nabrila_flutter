@@ -8,9 +8,17 @@ import 'mask_shape.dart';
 import 'surface.dart';
 import 'text_shapes.dart';
 
+/// Whether [decoration] paints a `DecorationImage` (e.g. `BoxDecoration` or
+/// `ShapeDecoration` such as `CircleAvatar`).
+bool hasDecorationImage(Decoration? decoration) =>
+    (decoration is BoxDecoration && decoration.image != null) ||
+    (decoration is ShapeDecoration && decoration.image != null);
+
 /// Widgets whose subtree paints nothing, so nothing in it needs hiding.
+/// Note: `Visibility(visible: false)` is intentionally omitted because its
+/// `replacement` widget IS painted on screen (while `maintainState` /
+/// `maintainSize` already wrap the hidden child in `Offstage` or `Opacity(0)`).
 bool paintsNothing(Widget widget) =>
-    (widget is Visibility && !widget.visible) ||
     (widget is Opacity && widget.opacity == 0) ||
     (widget is Offstage && widget.offstage);
 
@@ -25,30 +33,40 @@ MaskShape? coverOf(RenderBox box, RenderBox boundary, Color? surface) {
 
 /// What hides the text field [element] (an `EditableText`): dots over each
 /// line of its value, or the whole field when it cannot be measured.
-List<MaskShape> fieldShapes(Element element, RenderBox boundary) {
-  final surface = surfaceBehind(element);
+List<MaskShape> fieldShapes(
+  Element element,
+  RenderBox boundary, {
+  Color? surface,
+  bool knownSurface = false,
+}) {
+  final bg = knownSurface ? surface : surfaceBehind(element);
   RenderEditable? editable;
   if (element is StatefulElement && element.state is EditableTextState) {
     editable = (element.state as EditableTextState).renderEditable;
   }
   final shapes = editable == null
       ? null
-      : editableShapes(editable, boundary, surface);
+      : editableShapes(editable, boundary, bg);
   if (shapes != null) return shapes;
   final box = element.renderObject;
-  final cover = box is RenderBox ? coverOf(box, boundary, surface) : null;
+  final cover = box is RenderBox ? coverOf(box, boundary, bg) : null;
   return cover == null ? const [] : [cover];
 }
 
 /// What hides the text or image of [element] (a `RichText` or `RawImage`)
 /// for the replay's `maskAllText` and `maskAllImages`.
-List<MaskShape> leafShapes(Element element, RenderBox boundary) {
-  final surface = surfaceBehind(element);
+List<MaskShape> leafShapes(
+  Element element,
+  RenderBox boundary, {
+  Color? surface,
+  bool knownSurface = false,
+}) {
+  final bg = knownSurface ? surface : surfaceBehind(element);
   final box = element.renderObject;
   if (box is! RenderBox) return const [];
-  final shapes = _classify(box, boundary, surface);
+  final shapes = _classify(box, boundary, bg);
   if (shapes != null) return shapes;
-  final cover = coverOf(box, boundary, surface);
+  final cover = coverOf(box, boundary, bg);
   return cover == null ? const [] : [cover];
 }
 
@@ -58,16 +76,21 @@ List<MaskShape> leafShapes(Element element, RenderBox boundary) {
 /// image, the whole box of anything not known to be safe. The background,
 /// borders and shapes of the layout stay. Solid mode, and any failure while
 /// measuring, cover the whole mask.
-List<MaskShape> maskShapes(Element element, RenderBox boundary) {
+List<MaskShape> maskShapes(
+  Element element,
+  RenderBox boundary, {
+  Color? surface,
+  bool knownSurface = false,
+}) {
   final mask = element.widget as NabrilaMask;
   final box = element.renderObject;
   if (box is! RenderBox) return const [];
-  final surface = surfaceBehind(element);
+  final bg = knownSurface ? surface : surfaceBehind(element);
   List<MaskShape>? shapes;
   if (mask.mode == NabrilaMaskMode.skeleton) {
     try {
       shapes = <MaskShape>[];
-      if (!_walk(element, boundary, surface, shapes, isRoot: true)) {
+      if (!_walk(element, boundary, bg, shapes, isRoot: true)) {
         shapes = null;
       }
     } on Object {
@@ -75,7 +98,7 @@ List<MaskShape> maskShapes(Element element, RenderBox boundary) {
     }
   }
   if (shapes != null) return shapes;
-  final cover = coverOf(box, boundary, surface);
+  final cover = coverOf(box, boundary, bg);
   return cover == null ? const [] : [cover];
 }
 
@@ -92,7 +115,7 @@ bool _walk(
   if (!isRoot && paintsNothing(widget)) return true;
   final here = surfaceAfter(widget, surface);
   final ink = inkDecoration(widget);
-  if (ink is BoxDecoration && ink.image != null) {
+  if (hasDecorationImage(ink)) {
     final box = element.renderObject;
     if (box is! RenderBox) return false;
     final cover = coverOf(box, boundary, here);
@@ -117,7 +140,7 @@ bool _walk(
       out.add(cover);
       return true;
     }
-    if (decoration is BoxDecoration && decoration.image != null) {
+    if (hasDecorationImage(decoration)) {
       final cover = coverOf(object as RenderBox, boundary, here);
       if (cover == null) return false;
       out.add(cover);

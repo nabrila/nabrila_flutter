@@ -6,6 +6,8 @@ import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
 import com.nabrila.core.DeviceSignals
+import com.nabrila.core.EnvelopeSealer
+import com.nabrila.core.EnvelopeTooLargeException
 import com.nabrila.core.JpegEncoder
 import com.nabrila.core.OutboxFiles
 import com.nabrila.core.ShakeDetector
@@ -14,7 +16,9 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import java.util.Locale
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -26,32 +30,42 @@ import kotlinx.coroutines.withContext
  * [JpegEncoder], [VideoEncoder] and [ShakeDetector]; the SDK's logic lives
  * in Dart.
  *
- * Nothing heavy runs on the main thread: `jpeg` is made on the channel's
+ * Nothing heavy runs on the main thread: `jpeg` and `seal` are made on the channel's
  * background task queue, and videos on their own thread so a long video
  * never delays the next frame.
  */
 class NabrilaPlugin : FlutterPlugin, NabrilaNativeApi {
   private var messenger: BinaryMessenger? = null
   private var shake: EventChannel? = null
+  private var shakeStream: ShakeStream? = null
   private lateinit var context: Context
   private lateinit var outbox: OutboxFiles
   private lateinit var deviceSignals: DeviceSignals
   private lateinit var video: VideoEncoder
   private val jpeg = JpegEncoder()
-  private val videoWorker = Executors.newSingleThreadExecutor()
-  private val videoDispatcher = videoWorker.asCoroutineDispatcher()
+  private var videoWorker: ExecutorService? = null
+  @Volatile internal var videoDispatcher: CoroutineDispatcher? = null
 
   override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+    shakeStream?.stop()
+    videoWorker?.shutdownNow()
     context = binding.applicationContext
     deviceSignals = DeviceSignals(context)
     video = VideoEncoder(context.cacheDir)
-    videoWorker.execute { video.deleteLeftovers() }
+    val worker = Executors.newSingleThreadExecutor { r ->
+      Thread(r, "nabrila-video").apply { isDaemon = true }
+    }
+    videoWorker = worker
+    videoDispatcher = worker.asCoroutineDispatcher()
+    worker.execute { video.deleteLeftovers() }
     // Kept out of backups and device transfers: reports wait here only
     // until the server confirms them.
     outbox = OutboxFiles.inside(context)
     messenger = binding.binaryMessenger.also { NabrilaNativeApi.setUp(it, this) }
+    val stream = ShakeStream(context)
+    shakeStream = stream
     shake = EventChannel(binding.binaryMessenger, "nabrila/shake").also {
-      it.setStreamHandler(ShakeStream(context))
+      it.setStreamHandler(stream)
     }
   }
 
@@ -60,12 +74,36 @@ class NabrilaPlugin : FlutterPlugin, NabrilaNativeApi {
     messenger = null
     shake?.setStreamHandler(null)
     shake = null
+    shakeStream?.stop()
+    shakeStream = null
+    videoDispatcher = null
+    videoWorker?.shutdownNow()
+    videoWorker = null
   }
 
   override fun supported(): Boolean = Build.VERSION.SDK_INT >= VideoEncoder.MIN_SDK
 
   override suspend fun jpeg(rgba: ByteArray, width: Long, height: Long, quality: Long): ByteArray =
-    attempt("jpeg") { jpeg.encode(rgba, width.toInt(), height.toInt(), quality.toInt()) }
+    attempt("jpeg") {
+      require(width in 1L..Int.MAX_VALUE && height in 1L..Int.MAX_VALUE && quality in 0L..100L)
+      jpeg.encode(rgba, width.toInt(), height.toInt(), quality.toInt())
+    }
+
+  // AES-256-GCM through the phone's crypto provider, on the channel's
+  // background task queue. Over 2 MB the code says so and the details carry
+  // the size; bad arguments and any other failure get their own codes, and
+  // the Dart side then seals the report itself.
+  override suspend fun seal(plain: ByteArray, key: ByteArray, iv: ByteArray, flags: Long): ByteArray =
+    try {
+      require(flags in 0L..255L) { "flags must fit one byte" }
+      EnvelopeSealer.seal(plain, key, iv, flags.toInt())
+    } catch (e: EnvelopeTooLargeException) {
+      throw FlutterError("envelope_too_large", e.message, e.bytes.toLong())
+    } catch (e: IllegalArgumentException) {
+      throw FlutterError("seal_args", e.toString(), null)
+    } catch (e: Throwable) {
+      throw FlutterError("seal_failed", e.toString(), null)
+    }
 
   override suspend fun video(
     frames: List<ByteArray>,
@@ -74,8 +112,12 @@ class NabrilaPlugin : FlutterPlugin, NabrilaNativeApi {
     height: Long,
     bitrate: Long,
     quality: Double,
-  ): ByteArray = withContext(videoDispatcher) {
-    attempt("video") { video.encode(frames, times, width.toInt(), height.toInt(), bitrate.toInt(), quality) }
+  ): ByteArray = attempt("video") {
+    require(width in 1L..Int.MAX_VALUE && height in 1L..Int.MAX_VALUE && bitrate in 0L..Int.MAX_VALUE)
+    val dispatcher = videoDispatcher ?: error("plugin detached")
+    withContext(dispatcher) {
+      video.encode(frames, times, width.toInt(), height.toInt(), bitrate.toInt(), quality)
+    }
   }
 
   override suspend fun storageDir(): String? = withContext(Dispatchers.IO) {
@@ -126,12 +168,28 @@ class NabrilaPlugin : FlutterPlugin, NabrilaNativeApi {
   }
 }
 
+internal interface ShakeHandle {
+  fun start(): Boolean
+  fun stop()
+}
+
 /** Adapts the plain-callback [ShakeDetector] to the `nabrila/shake` event channel. */
-private class ShakeStream(private val context: Context) : EventChannel.StreamHandler {
-  private var detector: ShakeDetector? = null
+internal class ShakeStream(
+  private val makeDetector: (onShake: () -> Unit) -> ShakeHandle,
+) : EventChannel.StreamHandler {
+  constructor(context: Context) : this({ onShake ->
+    val made = ShakeDetector(context, onShake)
+    object : ShakeHandle {
+      override fun start(): Boolean = made.start()
+      override fun stop() = made.stop()
+    }
+  })
+
+  private var detector: ShakeHandle? = null
 
   override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
-    val made = ShakeDetector(context) { events.success(null) }
+    stop()
+    val made = makeDetector { events.success(null) }
     if (!made.start()) {
       events.endOfStream()
       return
@@ -140,6 +198,10 @@ private class ShakeStream(private val context: Context) : EventChannel.StreamHan
   }
 
   override fun onCancel(arguments: Any?) {
+    stop()
+  }
+
+  fun stop() {
     detector?.stop()
     detector = null
   }

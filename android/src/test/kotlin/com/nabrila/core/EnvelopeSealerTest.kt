@@ -33,9 +33,22 @@ class EnvelopeSealerTest {
   fun noImageGivesTheExactEnvelope() = sealVector("no-image")
 
   @Test
+  fun emptyPlainGivesTheExactEnvelope() = sealVector("empty-plain")
+
+  @Test
+  fun oneBytePlainGivesTheExactEnvelope() = sealVector("one-byte-plain")
+
+  @Test
+  fun zeroJsonLengthGivesTheExactEnvelope() = sealVector("zero-json-length")
+
+  @Test
   fun everyVectorWithAPayloadIsCovered() {
     val withPayload = (0 until vectors.length()).map { vectors.getJSONObject(it) }.filter { it.has("payloadB64") }
-    assertEquals(setOf("plain-json", "no-image"), withPayload.map { it.getString("name") }.toSet())
+    assertEquals(
+      setOf("plain-json", "no-image", "empty-plain", "one-byte-plain", "zero-json-length"),
+      withPayload.map { it.getString("name") }.toSet(),
+    )
+    for (v in withPayload) sealVector(v.getString("name"))
   }
 
   @Test

@@ -28,15 +28,16 @@ internal class OutboxFiles(val dir: File) {
     }
   }
 
-  /** Complete files, oldest name first; temporary files are never listed. */
+  /** Complete files, oldest name first; temporary files and directories are never listed. */
   fun list(): List<String> =
-    dir.list { _, n -> !n.endsWith(TEMP_SUFFIX) }?.sorted() ?: emptyList()
+    dir.listFiles { f -> f.isFile && !f.name.endsWith(TEMP_SUFFIX) }?.map { it.name }?.sorted()
+      ?: emptyList()
 
   /** The bytes of [name], or null when it is not there. */
   fun read(name: String): ByteArray? = fileOf(name).takeIf { it.isFile }?.readBytes()
 
-  /** True when [name] existed. */
-  fun delete(name: String): Boolean = fileOf(name).delete()
+  /** True when [name] existed as a regular file. */
+  fun delete(name: String): Boolean = fileOf(name).takeIf { it.isFile }?.delete() == true
 
   /** Deletes the temporary files a killed process left behind. */
   fun deleteLeftovers() {
@@ -44,7 +45,14 @@ internal class OutboxFiles(val dir: File) {
   }
 
   private fun fileOf(name: String): File {
-    require(name.isNotEmpty() && !name.contains('/') && !name.contains('\\') && name != "." && name != "..") {
+    require(
+      name.isNotEmpty() &&
+        !name.contains('/') &&
+        !name.contains('\\') &&
+        !name.contains('\u0000') &&
+        name != "." &&
+        name != "..",
+    ) {
       "not a plain file name: $name"
     }
     require(!name.endsWith(TEMP_SUFFIX)) { "reserved suffix: $name" }

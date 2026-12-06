@@ -18,6 +18,11 @@ let package = Package(
             name: "nabrila",
             dependencies: [
                 .product(name: "FlutterFramework", package: "FlutterFramework")
+            ],
+            // Apple's privacy manifest: what a report carries and why the
+            // free disk space is read.
+            resources: [
+                .process("PrivacyInfo.xcprivacy")
             ]
         )
     ]

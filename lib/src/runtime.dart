@@ -232,10 +232,10 @@ class NabrilaRuntime {
         RecordedEvent.log(
           at: now(),
           level: level,
-          message: redactText(clip(message, maxLogMessage)),
+          message: clip(redactText(message), maxLogMessage),
           stackTrace: stackTrace == null
               ? null
-              : redactText(clip(stackTrace, 16000)),
+              : clip(redactText(stackTrace), 16000),
         ),
       );
 
@@ -249,7 +249,7 @@ class NabrilaRuntime {
   void recordPrint(String line) {
     final at = now();
     if (!_console.keep(line)) return _prints.skip(at);
-    _prints.add(buffer, at, redactText(clip(line, maxLogMessage)));
+    _prints.add(buffer, at, clip(redactText(line), maxLogMessage));
   }
 
   /// Method, sanitized URL, status, duration and sizes. Headers and body
@@ -314,11 +314,12 @@ class NabrilaRuntime {
       value.endsWith('/') ? value.substring(0, value.length - 1) : value;
 }
 
-/// The route name without its query or fragment: an OAuth callback's
-/// `#access_token=` must never reach a report.
+/// The route name without its query or fragment, with secret path segments
+/// (emails, JWTs, long tokens) redacted.
 String routeName(String route) {
   final cut = route.indexOf(RegExp('[?#]'));
-  return cut < 0 ? route : route.substring(0, cut);
+  final path = cut < 0 ? route : route.substring(0, cut);
+  return path.split('/').map(redactPathSegment).join('/');
 }
 
 /// Tells apart the lines a program prints from the console dump of a

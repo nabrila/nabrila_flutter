@@ -19,6 +19,9 @@ internal data class Luma(val mean: Double, val spread: Double) {
 
   companion object {
     fun of(argb: IntArray, width: Int, height: Int): Luma {
+      require(width > 0 && height > 0 && argb.size.toLong() / width.toLong() >= height.toLong()) {
+        "invalid luma input: ${width}x$height for ${argb.size} pixels"
+      }
       var sum = 0.0
       var squares = 0.0
       var count = 0

@@ -1,0 +1,372 @@
+{
+  "clip": [
+    { "in": "hello", "max": 10, "out": "hello" },
+    { "in": "hello", "max": 5, "out": "hello" },
+    { "in": "hello", "max": 3, "out": "hel" },
+    { "in": "hello", "max": 0, "out": "" },
+    { "in": "hello", "max": -1, "out": "" },
+    { "in": "a😀b", "max": 2, "out": "a" },
+    { "in": "a😀b", "max": 3, "out": "a😀" },
+    { "in": "😀", "max": 1, "out": "" },
+    { "in": "😀", "max": 2, "out": "😀" }
+  ],
+  "uploadFailures": {
+    "now": "2026-11-26T12:00:00.000Z",
+    "cases": [
+      {
+        "name": "401 invalid_key is permanent",
+        "status": 401,
+        "body": "{\"error\":\"invalid_key\"}",
+        "headers": {},
+        "failure": "invalidKey",
+        "permanent": true,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "402 bare payment required is retryable server",
+        "status": 402,
+        "body": "<html>pay</html>",
+        "headers": {},
+        "failure": "server",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "403 suspended is permanent",
+        "status": 403,
+        "body": "{\"error\":\"suspended\"}",
+        "headers": { "retry-after": "60" },
+        "failure": "suspended",
+        "permanent": true,
+        "waitsForPlan": false,
+        "retryAfterMs": 60000
+      },
+      {
+        "name": "403 plan_limit without header falls back to 1 day",
+        "status": 403,
+        "body": "{\"error\":\"plan_limit\"}",
+        "headers": {},
+        "failure": "planLimit",
+        "permanent": false,
+        "waitsForPlan": true,
+        "retryAfterMs": 86400000
+      },
+      {
+        "name": "403 bare proxy HTML is retryable server",
+        "status": 403,
+        "body": "<html>blocked</html>",
+        "headers": {},
+        "failure": "server",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "408 request timeout is retryable server",
+        "status": 408,
+        "body": "",
+        "headers": {},
+        "failure": "server",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "413 too_large is permanent",
+        "status": 413,
+        "body": "{\"error\":\"too_large\"}",
+        "headers": {},
+        "failure": "tooLarge",
+        "permanent": true,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "413 bare proxy HTML is retryable server",
+        "status": 413,
+        "body": "<html>too big</html>",
+        "headers": {},
+        "failure": "server",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "429 quota without header falls back to 1st of next month UTC",
+        "status": 429,
+        "body": "{\"error\":\"quota\"}",
+        "headers": {},
+        "failure": "quota",
+        "permanent": false,
+        "waitsForPlan": true,
+        "retryAfterMs": 388800000
+      },
+      {
+        "name": "429 quota with huge 30-digit Retry-After clamps to 32 days",
+        "status": 429,
+        "body": "{\"error\":\"quota\"}",
+        "headers": { "retry-after": "999999999999999999999999999999" },
+        "failure": "quota",
+        "permanent": false,
+        "waitsForPlan": true,
+        "retryAfterMs": 2764800000
+      },
+      {
+        "name": "429 rate_limited without header falls back to 60s",
+        "status": 429,
+        "body": "{\"error\":\"rate_limited\"}",
+        "headers": {},
+        "failure": "rateLimited",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": 60000
+      },
+      {
+        "name": "429 app_cap without header falls back to 3600s",
+        "status": 429,
+        "body": "{\"error\":\"app_cap\"}",
+        "headers": {},
+        "failure": "rateLimited",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": 3600000
+      },
+      {
+        "name": "429 bare without code is rateLimited with null retryAfter",
+        "status": 429,
+        "body": "{}",
+        "headers": {},
+        "failure": "rateLimited",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "429 rate_limited with negative Retry-After gives null",
+        "status": 429,
+        "body": "{\"error\":\"rate_limited\"}",
+        "headers": { "retry-after": "-10" },
+        "failure": "rateLimited",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "503 without Retry-After falls back to 30s",
+        "status": 503,
+        "body": "{\"error\":\"unavailable\"}",
+        "headers": {},
+        "failure": "server",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": 30000
+      },
+      {
+        "name": "503 with HTTP-date Retry-After falls back to 30s",
+        "status": 503,
+        "body": "",
+        "headers": { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" },
+        "failure": "server",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": 30000
+      },
+      {
+        "name": "502 without Retry-After gives null",
+        "status": 502,
+        "body": "bad gateway",
+        "headers": {},
+        "failure": "server",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "400 bad_envelope is permanent",
+        "status": 400,
+        "body": "{\"error\":\"bad_envelope\"}",
+        "headers": {},
+        "failure": "badEnvelope",
+        "permanent": true,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "500 prototype key toString is retryable server, not permanent",
+        "status": 500,
+        "body": "{\"error\":\"toString\"}",
+        "headers": {},
+        "failure": "server",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "500 prototype key constructor is retryable server, not waitsForPlan",
+        "status": 500,
+        "body": "{\"error\":\"constructor\"}",
+        "headers": {},
+        "failure": "server",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "500 prototype key __proto__ is retryable server",
+        "status": 500,
+        "body": "{\"error\":\"__proto__\"}",
+        "headers": {},
+        "failure": "server",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": null
+      },
+      {
+        "name": "429 with mixed-case Retry-After header honors delay",
+        "status": 429,
+        "body": "{\"error\":\"rate_limited\"}",
+        "headers": { "Retry-After": "120" },
+        "failure": "rateLimited",
+        "permanent": false,
+        "waitsForPlan": false,
+        "retryAfterMs": 120000
+      }
+    ]
+  },
+  "tapNormalization": [
+    { "xNorm": 0.25, "yNorm": 0.75, "expectX": 0.25, "expectY": 0.75 },
+    { "xNorm": -0.2, "yNorm": 1.5, "expectX": 0.0, "expectY": 1.0 },
+    { "xNorm": 0.5, "yNorm": null, "expectX": null, "expectY": null },
+    { "xNorm": null, "yNorm": 0.5, "expectX": null, "expectY": null },
+    { "xNorm": null, "yNorm": null, "expectX": null, "expectY": null }
+  ],
+  "matchesDevice": [
+    { "pattern": "samsung sm-a155f", "model": "samsung sm-a155f", "out": true },
+    { "pattern": "SAMSUNG *A155*", "model": "samsung sm-a155f", "out": true },
+    { "pattern": "moto g(50)+[v2]", "model": "moto g(50)+[v2]", "out": true },
+    { "pattern": "moto g(50)+[v2]", "model": "moto g50+[v2]", "out": false },
+    { "pattern": "*", "model": "", "out": true },
+    { "pattern": "", "model": "", "out": true },
+    { "pattern": "", "model": "pixel 8", "out": false },
+    {
+      "pattern": "a******************************z",
+      "model": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "out": false
+    }
+  ],
+  "replayGovernor": [
+    {
+      "name": "nominal phone at full size",
+      "baseIntervalMs": 1000,
+      "captures": [],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": 500000000
+      },
+      "expect": { "scale": 1.0, "intervalMs": 1000, "paused": false, "videoAllowed": true }
+    },
+    {
+      "name": "negative captures are ignored",
+      "baseIntervalMs": 1000,
+      "captures": [-500, 10],
+      "signals": { "lowMemory": false, "powerSave": false, "thermal": 0, "freeDiskBytes": null },
+      "expect": { "scale": 1.0, "intervalMs": 1000, "paused": false, "videoAllowed": true }
+    },
+    {
+      "name": "one slow capture steps to 0.75, second to 0.5 and 2x interval",
+      "baseIntervalMs": 1000,
+      "captures": [50, 50],
+      "signals": { "lowMemory": false, "powerSave": false, "thermal": 0, "freeDiskBytes": null },
+      "expect": { "scale": 0.5, "intervalMs": 2000, "paused": false, "videoAllowed": true }
+    },
+    {
+      "name": "powerSave forces step 2",
+      "baseIntervalMs": 1000,
+      "captures": [],
+      "signals": { "lowMemory": false, "powerSave": true, "thermal": 0, "freeDiskBytes": null },
+      "expect": { "scale": 0.5, "intervalMs": 2000, "paused": false, "videoAllowed": true }
+    },
+    {
+      "name": "thermal 3 pauses and low disk disables video",
+      "baseIntervalMs": 1000,
+      "captures": [],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 3,
+        "freeDiskBytes": 100000000
+      },
+      "expect": { "scale": 0.5, "intervalMs": 2000, "paused": true, "videoAllowed": false }
+    },
+    {
+      "name": "exact 200 MiB free disk allows video",
+      "baseIntervalMs": 1000,
+      "captures": [],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": 209715200
+      },
+      "expect": { "scale": 1.0, "intervalMs": 1000, "paused": false, "videoAllowed": true }
+    }
+  ],
+  "replayPacker": {
+    "videoTimes": [{ "atMs": [1000, 1000, 900, 1500, 10000], "expect": [0, 1, 2, 602, 2102] }],
+    "sameShapeRun": [
+      {
+        "name": "keeps scale changes of same orientation and ratio",
+        "frames": [
+          { "w": 540, "h": 960, "format": "jpeg" },
+          { "w": 405, "h": 720, "format": "jpeg" },
+          { "w": 270, "h": 480, "format": "jpeg" }
+        ],
+        "expectCount": 3
+      },
+      {
+        "name": "cuts at rotation",
+        "frames": [
+          { "w": 540, "h": 960, "format": "jpeg" },
+          { "w": 960, "h": 540, "format": "jpeg" },
+          { "w": 960, "h": 540, "format": "jpeg" }
+        ],
+        "expectCount": 2
+      },
+      {
+        "name": "rejects non-positive dimensions",
+        "frames": [
+          { "w": 540, "h": 960, "format": "jpeg" },
+          { "w": 0, "h": 960, "format": "jpeg" }
+        ],
+        "expectCount": 0
+      }
+    ],
+    "framesWithin": [
+      { "sizes": [100, 200, 150], "budget": 350, "expectCount": 2 },
+      { "sizes": [100, 200, 150], "budget": 0, "expectCount": 0 },
+      { "sizes": [0, 0], "budget": 0, "expectCount": 0 },
+      { "sizes": [100, 200], "budget": -10, "expectCount": 0 }
+    ]
+  },
+  "storageNames": {
+    "outboxValid": ["report-1.nbr", "a_b.json", "0123456789-abcdef.nbr"],
+    "outboxInvalid": ["", ".", "..", "a/b", "a\\b", "a\u0000b", "x.tmp", "../x"],
+    "textStoreValid": ["config.json", "loop/config.json", "a/b/c.json"],
+    "textStoreInvalid": [
+      "",
+      ".",
+      "..",
+      "/a",
+      "a/",
+      "a//b",
+      "a/../b",
+      "a\\b",
+      "a\u0000b",
+      "loop/x.tmp"
+    ]
+  }
+}

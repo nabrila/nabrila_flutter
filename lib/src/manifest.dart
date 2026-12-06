@@ -6,7 +6,7 @@ import 'redaction.dart';
 const int maxNoteLength = 1000;
 
 /// Version of this SDK, sent as `app.sdkVersion`.
-const String sdkVersion = '0.5.2';
+const String sdkVersion = '0.6.0';
 
 /// The git commit the build came from, set with
 /// `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)`; empty when unset.
@@ -89,7 +89,8 @@ const int _maxContextValue = 200;
 /// sounds secret (`token`, `password`…) replaced by `[REDACTED]`. A null
 /// [value] removes the key.
 void putContext(Map<String, String> context, String key, Object? value) {
-  final name = clip(key.trim(), _maxContextKey);
+  final trimmed = key.trim();
+  final name = clip(trimmed, _maxContextKey);
   if (name.isEmpty) return;
   if (value == null) {
     context.remove(name);
@@ -98,9 +99,9 @@ void putContext(Map<String, String> context, String key, Object? value) {
   if (!context.containsKey(name) && context.length >= maxContextEntries) {
     return;
   }
-  context[name] = isSensitiveName(name)
+  context[name] = isSensitiveName(trimmed) || isSensitiveName(name)
       ? redacted
-      : clip('$value', _maxContextValue);
+      : clip(redactText('$value'), _maxContextValue);
 }
 
 /// Builds `ReportManifestV1` (architecture.md, section 3.4).

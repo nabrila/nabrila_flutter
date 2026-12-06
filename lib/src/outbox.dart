@@ -80,10 +80,35 @@ class ReportOutbox implements PendingStore {
   );
 
   @override
-  Future<void> save(PendingReport report) => _serial(() => _write(report));
+  Future<void> save(PendingReport report) => _serial(() async {
+    if (!await _stateFile(report.name).exists()) return;
+    await _write(report);
+  });
 
   @override
-  Future<void> remove(PendingReport report) => _deleteFiles(report.name);
+  Future<void> update(PendingReport report, {bool? shown, bool? keyPending}) =>
+      _serial(() async {
+        final latest = await _load(report.name);
+        if (latest == null) return;
+        report
+          ..sentId = latest.sentId
+          ..expiresAt = latest.expiresAt
+          ..shown = latest.shown
+          ..keyPending = latest.keyPending
+          ..keyToken = latest.keyToken
+          ..attempts = latest.attempts
+          ..nextAt = latest.nextAt
+          ..waitsForPlan = latest.waitsForPlan;
+        if (shown != null) report.shown = shown;
+        if (keyPending != null) report.keyPending = keyPending;
+        if (!report.keyPending) report.keyToken = null;
+        if (report.settled) return _deleteFiles(report.name);
+        await _write(report);
+      });
+
+  @override
+  Future<void> remove(PendingReport report) =>
+      _serial(() => _deleteFiles(report.name));
 
   @override
   Future<void> dropEnvelope(PendingReport report) =>
@@ -143,7 +168,7 @@ class ReportOutbox implements PendingStore {
     // leaves an envelope without state, which [pending] cleans up.
     await _writeAtomic(_envelopeFile(name), sealed.envelope);
     await _write(report);
-    await _trim();
+    await _trim(report.name);
     return report;
   });
 
@@ -188,26 +213,37 @@ class ReportOutbox implements PendingStore {
     return out;
   }
 
-  Future<void> _trim() async {
+  Future<void> _trim(String keepName) async {
     final all = await _pending();
+    // Never evict the report just added, even if the system clock jumped backwards.
+    final candidates = [
+      for (final r in all)
+        if (r.name != keepName) r,
+    ];
     final extra = max(0, all.length - maxReports);
-    for (final old in all.take(extra)) {
-      await old.remove();
+    final dropped = <String>{};
+    for (final old in candidates.take(extra)) {
+      await _deleteFiles(old.name);
+      dropped.add(old.name);
     }
-    // By weight too: the oldest envelopes go until what waits fits.
-    final kept = all.skip(extra).toList();
+    // By weight too: only unsent reports hold an envelope; sent unseen links stay.
+    final waiting = [
+      for (final r in all)
+        if (!dropped.contains(r.name) && !r.sent) r,
+    ];
     final sizes = <PendingReport, int>{};
     var total = 0;
-    for (final report in kept) {
+    for (final report in waiting) {
       final file = _envelopeFile(report.name);
       final size = await file.exists() ? await file.length() : 0;
       sizes[report] = size;
       total += size;
     }
-    for (final old in kept.take(max(0, kept.length - 1))) {
+    for (final old in waiting) {
       if (total <= maxBytes) break;
+      if (old.name == keepName) continue;
       total -= sizes[old]!;
-      await old.remove();
+      await _deleteFiles(old.name);
     }
   }
 }

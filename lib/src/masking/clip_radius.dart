@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 
 /// Corner radius, in logical pixels, of a clip that wraps [target] or sits
@@ -32,10 +34,13 @@ double? _radius(RenderObject object, Size size) {
     }
     BorderRadius? radius;
     if (object is RenderClipRRect) {
+      if (object.clipBehavior == Clip.none) return null;
       radius = object.borderRadius.resolve(object.textDirection);
     } else if (object is RenderPhysicalModel) {
+      if (object.clipBehavior == Clip.none) return null;
       radius = object.borderRadius;
     } else if (object is RenderPhysicalShape) {
+      if (object.clipBehavior == Clip.none) return null;
       final clipper = object.clipper;
       if (clipper is ShapeBorderClipper) {
         final shape = clipper.shape;
@@ -44,7 +49,15 @@ double? _radius(RenderObject object, Size size) {
         }
       }
     }
-    return radius?.topLeft.x;
+    if (radius == null) return null;
+    // Only a uniform radius bounded by the smallest corner axis never exposes
+    // content at a sharp or asymmetric corner (e.g. BorderRadius.vertical(top:)).
+    final tl = math.min(radius.topLeft.x, radius.topLeft.y);
+    final tr = math.min(radius.topRight.x, radius.topRight.y);
+    final bl = math.min(radius.bottomLeft.x, radius.bottomLeft.y);
+    final br = math.min(radius.bottomRight.x, radius.bottomRight.y);
+    final minCorner = math.min(math.min(tl, tr), math.min(bl, br));
+    return minCorner > 0 ? minCorner : 0;
   } on Object {
     return null;
   }

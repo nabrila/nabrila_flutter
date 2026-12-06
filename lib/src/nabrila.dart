@@ -298,7 +298,7 @@ class Nabrila {
   /// the links not seen yet: for an app that lets testers opt out.
   static Future<void> discardSavedReports() async {
     await SdkGuard.runAsync('discardSavedReports', () async {
-      final runtime = NabrilaRuntime.current;
+      final runtime = NabrilaRuntime.installed;
       if (runtime != null) {
         await runtime.delivery.discardAll();
         await runtime.sent.delete();

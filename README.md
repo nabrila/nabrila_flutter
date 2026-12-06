@@ -180,7 +180,10 @@ the inbox. To keep it on the phone whatever the plan says, start with
 `Nabrila.run(keepKeyOnDevice: true, ...)`; reports then open only from their
 link. Reports go only to an `https://` endpoint.
 The SDK collects no device identifiers, advertising IDs, device model,
-location or contacts. For the Google Play and App Store forms, see
+location or contacts. On iOS, the package bundles Apple's
+`PrivacyInfo.xcprivacy` privacy manifest (for both CocoaPods and Swift Package
+Manager) so Xcode includes it automatically in your app's privacy report. For
+the Google Play and App Store forms, see
 [What data it sends](https://nabrila.com/en/docs/data-collected).
 
 ## Platforms
@@ -217,8 +220,8 @@ while the app is open, with no background upload. Every limit is in
 
 ## Working on the package
 
-The native contract (replay encoders, the outbox folder, the sensitive copy)
-is typed with [Pigeon](https://pub.dev/packages/pigeon) in
+The native contract (report sealing, replay encoders, the outbox folder, the
+sensitive copy) is typed with [Pigeon](https://pub.dev/packages/pigeon) in
 `pigeons/native_api.dart`. After changing it, regenerate the Dart, Kotlin and
 Swift bindings with `./tool/generate_pigeon.sh` and commit the three
 `NativeApi.g.*` / `native_api.g.dart` files.

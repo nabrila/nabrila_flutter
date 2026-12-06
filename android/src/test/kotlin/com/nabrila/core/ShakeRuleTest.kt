@@ -58,4 +58,17 @@ class ShakeRuleTest {
     // Without the reset, the next 60 ms would complete the shake.
     assertEquals(0, rule.feed(10_220, 10_280) { 20f })
   }
+
+  @Test
+  fun earlyBootShakeFiresBeforeCooldownElapsed() {
+    val rule = ShakeRule()
+    assertEquals(1, rule.feed(100, 600) { 20f })
+  }
+
+  @Test
+  fun recoversFromBackwardsClockJump() {
+    val rule = ShakeRule()
+    assertEquals(1, rule.feed(10_000, 10_500) { 20f })
+    assertEquals(1, rule.feed(2_000, 2_500) { 20f })
+  }
 }

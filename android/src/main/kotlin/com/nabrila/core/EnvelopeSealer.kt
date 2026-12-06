@@ -33,8 +33,10 @@ internal object EnvelopeSealer {
     require(key.size == 32) { "key must be 32 bytes" }
     require(iv.size == 12) { "iv must be 12 bytes" }
     require(flags in 0..255) { "flags must fit one byte" }
+    if (plain.size > MAX_ENVELOPE_BYTES - HEADER_LENGTH - TAG_LENGTH) {
+      throw EnvelopeTooLargeException(HEADER_LENGTH + plain.size + TAG_LENGTH)
+    }
     val total = HEADER_LENGTH + plain.size + TAG_LENGTH
-    if (total > MAX_ENVELOPE_BYTES) throw EnvelopeTooLargeException(total)
     val envelope = ByteArray(total)
     MAGIC.copyInto(envelope)
     envelope[4] = 1

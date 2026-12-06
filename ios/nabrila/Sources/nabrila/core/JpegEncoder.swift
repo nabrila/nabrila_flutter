@@ -10,11 +10,18 @@ enum JpegEncoder {
   /// `rgba`, `width`, `height`, `quality` → JPEG bytes. The alpha is ignored:
   /// the frames are opaque screens.
   static func encode(rgba: Data, width: Int, height: Int, quality: Int) throws -> Data {
-    guard rgba.count >= width * height * 4,
+    guard width > 0, height > 0, (0...100).contains(quality) else {
+      throw NativeError(code: "jpeg_input")
+    }
+    let (pixels, overflowPixels) = width.multipliedReportingOverflow(by: height)
+    let (needed, overflowBytes) = pixels.multipliedReportingOverflow(by: 4)
+    let (bytesPerRow, overflowRow) = width.multipliedReportingOverflow(by: 4)
+    guard !overflowPixels, !overflowBytes, !overflowRow,
+      rgba.count >= needed,
       let provider = CGDataProvider(data: rgba as CFData),
       let image = CGImage(
         width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-        bytesPerRow: width * 4, space: rgb,
+        bytesPerRow: bytesPerRow, space: rgb,
         bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
         provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     else {

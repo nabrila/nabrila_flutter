@@ -33,8 +33,12 @@ class ReplayGovernor(private val baseIntervalMs: Long = 1000) {
   private var level = 0
 
   /** Records how long one capture took, in milliseconds. */
-  fun captured(ms: Long) {
-    averageMs = if (averageMs == 0.0) ms.toDouble() else averageMs * 0.7 + ms * 0.3
+  fun captured(ms: Long) = captured(ms.toDouble())
+
+  /** Records how long one capture took, in milliseconds. */
+  fun captured(ms: Double) {
+    if (!ms.isFinite() || ms < 0.0) return
+    averageMs = if (averageMs == 0.0) ms else averageMs * 0.7 + ms * 0.3
     if (averageMs > SLOW_MS && level < 2) level++
     else if (averageMs < SLOW_MS / 2 && level > 0) level--
   }

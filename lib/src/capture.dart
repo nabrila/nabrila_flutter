@@ -59,20 +59,19 @@ Future<ScreenCapture?> captureBoundary(
     // where the masks were measured: wait for it to end, or give up.
     if (root != null && !await _settled(root, boundary)) return null;
     while (true) {
-      var native = const <Rect>[];
-      try {
-        if (root != null) native = scanNativeViews(root, boundary);
-      } on Object {
-        native = const [];
-      }
       // A transition may have started since the last frame; its old picture
       // would carry no masks (CL-04).
       if (root != null && !await _settled(root, boundary)) return null;
-      // The shapes are measured in the same frame as `toImage`, with no
-      // `await` between, or they would not match the picture.
+      // Shapes and native view rects are measured together in the same frame
+      // as `toImage`, with no `await` between, or they would not match.
       var fields = const <MaskShape>[];
+      var native = const <Rect>[];
       try {
-        if (root != null) fields = scanMasks(root, boundary).shapes;
+        if (root != null) {
+          final scan = scanMasks(root, boundary);
+          fields = scan.shapes;
+          native = scan.native;
+        }
       } on Object {
         // A field that cannot be placed would be exported in the clear.
         return null;

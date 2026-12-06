@@ -99,23 +99,47 @@
     {
       "in": "https://api.example.com/a b?q=1",
       "out": "https://api.example.com/a%20b?q=1"
+    },
+    {
+      "in": "https://api.example.com/users/ana%40example.com/profile",
+      "out": "https://api.example.com/users/[REDACTED]/profile"
+    },
+    {
+      "in": "https://api.example.com/users?q=ana%40example.com&page=1",
+      "out": "https://api.example.com/users?q=[REDACTED]&page=1"
+    },
+    {
+      "in": "https://api.example.com/x?auth=Bearer+abcdefgh12345678&ok=1",
+      "out": "https://api.example.com/x?auth=[REDACTED]&ok=1"
+    },
+    {
+      "in": "https://api.example.com/cb?state=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk",
+      "out": "https://api.example.com/cb?state=[REDACTED]"
+    },
+    {
+      "in": "https://api.example.com/search?ana@example.com",
+      "out": "https://api.example.com/search?[REDACTED]"
+    },
+    {
+      "in": "https://api.example.com/a/b/..?token=1",
+      "out": "https://api.example.com/a/?token=[REDACTED]"
+    },
+    {
+      "in": "http://api.example.com:80/v1?cookie=x",
+      "out": "http://api.example.com/v1?cookie=[REDACTED]"
+    },
+    {
+      "in": "https://api.example.com:80/v1?cookie=x",
+      "out": "https://api.example.com:80/v1?cookie=[REDACTED]"
     }
   ],
   "headers": [
     {
       "in": {
-        "Authorization": [
-          "Bearer x"
-        ],
-        "Cookie": [
-          "a=b"
-        ],
-        "X-Api-Key": [
-          "k"
-        ],
-        "Accept": [
-          "application/json"
-        ]
+        "Authorization": ["Bearer x"],
+        "Cookie": ["a=b"],
+        "X-Api-Key": ["k"],
+        "Accept": ["application/json"]
       },
       "out": {
         "authorization": "[REDACTED]",
@@ -126,16 +150,9 @@
     },
     {
       "in": {
-        "Set-Cookie": [
-          "sid=1",
-          "b=2"
-        ],
-        "Content-Type": [
-          "application/json; charset=utf-8"
-        ],
-        "X-Request-Id": [
-          "abc"
-        ]
+        "Set-Cookie": ["sid=1", "b=2"],
+        "Content-Type": ["application/json; charset=utf-8"],
+        "X-Request-Id": ["abc"]
       },
       "out": {
         "set-cookie": "[REDACTED]",
@@ -145,12 +162,8 @@
     },
     {
       "in": {
-        "Location": [
-          "https://auth.example.com/cb?code=abc&state=1#frag"
-        ],
-        "Referer": [
-          "https://app.example.com/reset?token=zzz"
-        ]
+        "Location": ["https://auth.example.com/cb?code=abc&state=1#frag"],
+        "Referer": ["https://app.example.com/reset?token=zzz"]
       },
       "out": {
         "location": "https://auth.example.com/cb?code=[REDACTED]&state=1",
@@ -159,12 +172,8 @@
     },
     {
       "in": {
-        "X-Note": [
-          "contact ana@example.com about token=abc123"
-        ],
-        "X-Trace": [
-          "Bearer abcdefgh12345678"
-        ]
+        "X-Note": ["contact ana@example.com about token=abc123"],
+        "X-Trace": ["Bearer abcdefgh12345678"]
       },
       "out": {
         "x-note": "contact [REDACTED] about token=[REDACTED]",
@@ -173,19 +182,10 @@
     },
     {
       "in": {
-        "Accept-Language": [
-          "es-BO",
-          "en;q=0.8"
-        ],
-        "X-Amz-Signature": [
-          "abc"
-        ],
-        "JSESSIONID": [
-          "1"
-        ],
-        "x-auth-user": [
-          "u"
-        ]
+        "Accept-Language": ["es-BO", "en;q=0.8"],
+        "X-Amz-Signature": ["abc"],
+        "JSESSIONID": ["1"],
+        "x-auth-user": ["u"]
       },
       "out": {
         "accept-language": "es-BO, en;q=0.8",
@@ -196,16 +196,32 @@
     },
     {
       "in": {
-        "Content-Location": [
-          "https://api.example.com/orders/1?api_key=abc"
-        ],
-        "Location": [
-          "not a url ::: password=hunter2"
-        ]
+        "Content-Location": ["https://api.example.com/orders/1?api_key=abc"],
+        "Location": ["not a url ::: password=hunter2"]
       },
       "out": {
         "content-location": "https://api.example.com/orders/1?api_key=[REDACTED]",
         "location": "not a url ::: password=[REDACTED]"
+      }
+    },
+    {
+      "in": {
+        "Location": ["//admin:hunter2@10.0.0.1/cb?code=secret#access_token=xyz"],
+        "Referer": ["/cb?code=secret_oauth&key=AIza123&page=1#access_token=tok999"]
+      },
+      "out": {
+        "location": "//10.0.0.1/cb?code=[REDACTED]",
+        "referer": "/cb?code=[REDACTED]&key=[REDACTED]&page=1"
+      }
+    },
+    {
+      "in": {
+        "__proto__": ["token=abc123"],
+        "X-Ok": ["1"]
+      },
+      "out": {
+        "__proto__": "token=[REDACTED]",
+        "x-ok": "1"
       }
     }
   ],
@@ -253,6 +269,30 @@
     {
       "in": "<xml><password>hunter2</password></xml> email me at ana@example.com",
       "out": "<xml><password>hunter2</password></xml> email me at [REDACTED]"
+    },
+    {
+      "in": "{\"__proto__\":{\"password\":\"hunter2\"},\"user\":\"ana\"}",
+      "out": "{\"__proto__\":{\"password\":\"[REDACTED]\"},\"user\":\"ana\"}"
+    },
+    {
+      "in": "email=ana%40example.com&note=Bearer+abcdefgh12345678&name=ana",
+      "out": "email=[REDACTED]&note=[REDACTED]&name=ana"
+    },
+    {
+      "in": "{\"password\":\"a\\\"b\",\"user\":\"ana",
+      "out": "{\"password\":\"[REDACTED]\",\"user\":\"ana"
+    },
+    {
+      "in": "{\"credential\": {\"secret\": \"hunter2\", \"user\": \"ana",
+      "out": "{\"credential\": \"[REDACTED]\""
+    },
+    {
+      "in": "{\"tokens\":[\"secret_abc_1\",\"secret_def_2\"",
+      "out": "{\"tokens\":\"[REDACTED]\""
+    },
+    {
+      "in": "{\"credential\":{\"a\":\"}not-end\\\"still-in\"},\"user\":\"ana",
+      "out": "{\"credential\":\"[REDACTED]\",\"user\":\"ana"
     },
     {
       "in": "",
@@ -307,6 +347,30 @@
     {
       "in": "x-auth: foo; session=abc, csrf=zzz",
       "out": "x-auth: [REDACTED]; session=[REDACTED], csrf=[REDACTED]"
+    },
+    {
+      "in": "password='it\\'s secret' user=ana",
+      "out": "password='[REDACTED]' user=ana"
+    },
+    {
+      "in": "password=\"unclosed_secret_123",
+      "out": "password=\"[REDACTED]\""
+    },
+    {
+      "in": "password='unclosed_secret_123",
+      "out": "password='[REDACTED]'"
+    },
+    {
+      "in": "name=\"unclosed password=hunter2",
+      "out": "name=\"unclosed password=[REDACTED]"
+    },
+    {
+      "in": "auth=eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..ZHVtbXlpdjEyMzQ1Ng.Y2lwaGVydGV4dF9zZWNyZXQ.dGFnMTIzNDU2Nzg done",
+      "out": "auth=[REDACTED] done"
+    },
+    {
+      "in": "Cookie: session_id=abc123; cvc=999; cardPin=\"1234\"; shipping=fast",
+      "out": "Cookie: [REDACTED]; cvc=[REDACTED]; cardPin=\"[REDACTED]\"; shipping=fast"
     }
   ],
   "name": [

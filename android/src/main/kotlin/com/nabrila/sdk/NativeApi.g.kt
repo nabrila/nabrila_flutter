@@ -296,6 +296,15 @@ interface NabrilaNativeApi {
    */
   suspend fun jpeg(rgba: ByteArray, width: Long, height: Long, quality: Long): ByteArray
   /**
+   * The `NBR1` envelope of an already-built [plain] payload, encrypted with
+   * the phone's AES-256-GCM (hardware backed). The same bytes as `sealPayload`
+   * for the same [key] (32 bytes), [iv] (12 bytes) and [flags] (0 to 255); an
+   * envelope over 2 MB fails with the code `envelope_too_large` and the size
+   * in its details. On a background queue: the platform thread is also the UI
+   * thread.
+   */
+  suspend fun seal(plain: ByteArray, key: ByteArray, iv: ByteArray, flags: Long): ByteArray
+  /**
    * One H.264 MP4 of JPEG [frames], each shown at its [times] entry (ms
    * from the first frame).
    */
@@ -370,6 +379,28 @@ interface NabrilaNativeApi {
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.jpeg(rgbaArg, widthArg, heightArg, qualityArg))
+              } catch (exception: Throwable) {
+                NativeApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nabrila.NabrilaNativeApi.seal$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val plainArg = args[0] as ByteArray
+            val keyArg = args[1] as ByteArray
+            val ivArg = args[2] as ByteArray
+            val flagsArg = args[3] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.seal(plainArg, keyArg, ivArg, flagsArg))
               } catch (exception: Throwable) {
                 NativeApiPigeonUtils.wrapError(exception)
               }
