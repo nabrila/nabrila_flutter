@@ -1,3 +1,9 @@
+## 0.6.1
+
+- Fixed a Flutter 3.50 analyzer deprecation in `test/replay_idle_test.dart`
+  (`package:material_ui/material_ui.dart`) so the release publishes cleanly to
+  pub.dev. Carries all changes from 0.6.0 (which was not published).
+
 ## 0.6.0
 
 - Report encryption on Android and iOS now uses the phone's native AES-256-GCM

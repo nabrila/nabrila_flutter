@@ -1,8 +1,8 @@
 // ignore_for_file: implementation_imports
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:nabrila/src/replay/replay_recorder.dart';
 
 // An app that does nothing does not wake the recorder, and the frame that
