@@ -1,3 +1,11 @@
+## 0.6.2
+
+- Fixed App Store builds for iOS: the replay's JPEG encoder used `UTType`, which
+  exists only from iOS 14, while the plugin declares iOS 13, so an archive for a
+  real device failed with "'UTType' is only available in iOS 14.0 or newer". It
+  now names the type as `public.jpeg`, which works on every iOS version; the
+  frames are the same bytes.
+
 ## 0.6.1
 
 - Fixed a Flutter 3.50 analyzer deprecation in `test/replay_idle_test.dart`

@@ -46,3 +46,18 @@ jobs:
         run: |
           dart pub global activate pana 0.23.19
           dart pub global run pana --no-warning --exit-code-threshold 0 .
+
+  # Every Swift file compiles for a real iPhone at the oldest iOS the plugin promises, the
+  # strict check `flutter test` never runs and a recent Xcode hides (tool/check_ios_min.sh).
+  ios-min:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+      - run: tool/check_ios_min.sh

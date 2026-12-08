@@ -1,6 +1,6 @@
 import CoreGraphics
+import Foundation
 import ImageIO
-import UniformTypeIdentifiers
 
 /// Compresses each replay frame to JPEG while the app runs. The SDKs have no
 /// JPEG encoder of their own, and PNG frames are about ten times heavier.
@@ -28,9 +28,11 @@ enum JpegEncoder {
       throw NativeError(code: "jpeg_input")
     }
     let out = NSMutableData()
+    // "public.jpeg" is the type UTType.jpeg names, spelled out: UTType only
+    // exists from iOS 14 and the SDKs promise iOS 13.
     guard
       let dest = CGImageDestinationCreateWithData(
-        out, UTType.jpeg.identifier as CFString, 1, nil)
+        out, "public.jpeg" as CFString, 1, nil)
     else {
       throw NativeError(code: "jpeg_dest")
     }
