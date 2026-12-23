@@ -199,6 +199,24 @@ class FlutterError (
 ) : RuntimeException()
 
 /**
+ * How strong the phone is, as its system tells it. It mirrors `PhoneClass` of
+ * the shared native core.
+ */
+enum class NativePhoneClass(val raw: Int) {
+  LOW(0),
+  NORMAL(1),
+  HIGH(2);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): NativePhoneClass? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
+/**
  * What the phone says about its own state right now (T-52): the replay
  * slows down or stops when the phone struggles. It mirrors `Signals` of the
  * shared native core.
@@ -254,12 +272,78 @@ data class NativeSignals (
     return "NativeSignals(lowMemory=$lowMemory, powerSave=$powerSave, thermal=$thermal, freeDiskBytes=$freeDiskBytes)"
   }
 }
+
+/**
+ * What the app has used of the phone since it started. It mirrors `Usage` of
+ * the shared native core; null is what the system does not say.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class NativeUsage (
+  /** Processor time of the app, all its threads together. */
+  val cpuMicros: Long? = null,
+  /** Memory the system counts against the app. */
+  val memoryBytes: Long? = null,
+  /**
+   * How long ago the app's process started; null when iOS started it ahead
+   * of time, before anybody opened the app.
+   */
+  val ageMicros: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): NativeUsage {
+      val cpuMicros = pigeonVar_list[0] as Long?
+      val memoryBytes = pigeonVar_list[1] as Long?
+      val ageMicros = pigeonVar_list[2] as Long?
+      return NativeUsage(cpuMicros, memoryBytes, ageMicros)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      cpuMicros,
+      memoryBytes,
+      ageMicros,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as NativeUsage
+    return NativeApiPigeonUtils.deepEquals(this.cpuMicros, other.cpuMicros) && NativeApiPigeonUtils.deepEquals(this.memoryBytes, other.memoryBytes) && NativeApiPigeonUtils.deepEquals(this.ageMicros, other.ageMicros)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + NativeApiPigeonUtils.deepHash(this.cpuMicros)
+    result = 31 * result + NativeApiPigeonUtils.deepHash(this.memoryBytes)
+    result = 31 * result + NativeApiPigeonUtils.deepHash(this.ageMicros)
+    return result
+  }
+  override fun toString(): String {
+    return "NativeUsage(cpuMicros=$cpuMicros, memoryBytes=$memoryBytes, ageMicros=$ageMicros)"
+  }
+}
 private open class NativeApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
       129.toByte() -> {
+        (readValue(buffer) as Long?)?.let {
+          NativePhoneClass.ofRaw(it.toInt())
+        }
+      }
+      130.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           NativeSignals.fromList(it)
+        }
+      }
+      131.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          NativeUsage.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -267,8 +351,16 @@ private open class NativeApiPigeonCodec : StandardMessageCodec() {
   }
   override fun writeValue(stream: ByteArrayOutputStream, value: Any?)   {
     when (value) {
-      is NativeSignals -> {
+      is NativePhoneClass -> {
         stream.write(129)
+        writeValue(stream, value.raw.toLong())
+      }
+      is NativeSignals -> {
+        stream.write(130)
+        writeValue(stream, value.toList())
+      }
+      is NativeUsage -> {
+        stream.write(131)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -320,10 +412,26 @@ interface NabrilaNativeApi {
    */
   fun deviceModel(): String
   /**
+   * The version of the system as its owner knows it, `"Android 16 (API 36)"`.
+   * Null where Dart already tells it: on Android it only has the name of the
+   * build.
+   */
+  fun systemVersion(): String?
+  /**
+   * How strong the phone is, read off the UI thread. Never fails: what the
+   * system does not say counts as a normal phone.
+   */
+  suspend fun phoneClass(): NativePhoneClass
+  /**
    * Battery saver, heat, memory and free disk, read off the UI thread. Never
    * fails: what the system does not say counts as fine.
    */
   suspend fun signals(): NativeSignals
+  /**
+   * Processor time, memory and age of the app's process, read off the UI
+   * thread. Never fails.
+   */
+  suspend fun usage(): NativeUsage
   /**
    * Copies [text] (a link that carries a report key) so the system hides it
    * from clipboard previews and other devices. False when it could not.
@@ -468,12 +576,61 @@ interface NabrilaNativeApi {
         }
       }
       run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nabrila.NabrilaNativeApi.systemVersion$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.systemVersion())
+            } catch (exception: Throwable) {
+              NativeApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nabrila.NabrilaNativeApi.phoneClass$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.phoneClass())
+              } catch (exception: Throwable) {
+                NativeApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nabrila.NabrilaNativeApi.signals$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.signals())
+              } catch (exception: Throwable) {
+                NativeApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nabrila.NabrilaNativeApi.usage$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.usage())
               } catch (exception: Throwable) {
                 NativeApiPigeonUtils.wrapError(exception)
               }

@@ -306,42 +306,54 @@ void main() {
     runtime.delivery.dispose();
   });
 
-  testWidgets('no capture while a transition shows an old picture (CL-04)', (
-    tester,
-  ) async {
-    final key = GlobalKey();
-    final controller = SnapshotController(allowSnapshotting: true);
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: RepaintBoundary(
-          key: key,
-          child: SnapshotWidget(
-            controller: controller,
-            child: const NabrilaMask(
-              child: SizedBox(width: 50, height: 50, child: Text('PIN')),
+  testWidgets(
+    'a transition that shows an old picture hides the screen (CL-04)',
+    (tester) async {
+      final key = GlobalKey();
+      final controller = SnapshotController(allowSnapshotting: true);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: RepaintBoundary(
+            key: key,
+            child: SnapshotWidget(
+              controller: controller,
+              child: const NabrilaMask(
+                child: SizedBox(width: 50, height: 50, child: Text('PIN')),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    final boundary =
-        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final capture = await tester.runAsync(() async {
-      final capturing = captureBoundary(
-        boundary,
-        1,
-        root: key.currentContext! as Element,
       );
-      for (var i = 0; i < 40; i++) {
-        await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 5));
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      Future<Set<int>> colours({String? label}) async {
+        final capturing = captureBoundary(
+          boundary,
+          1,
+          root: key.currentContext! as Element,
+          hiddenLabel: label,
+        );
+        for (var i = 0; i < 40; i++) {
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        final capture = (await capturing)!;
+        expect(capture.logicalSize, boundary.size);
+        final data = (await capture.image.toByteData())!;
+        capture.dispose();
+        return {
+          for (var i = 0; i < data.lengthInBytes; i += 4) data.getUint32(i),
+        };
       }
-      return capturing;
-    });
-    expect(capture, isNull);
-  });
+
+      await tester.runAsync(() async {
+        expect(await colours(), {0xE5E7EBFF}, reason: 'nothing of the app');
+        expect(await colours(label: 'Hidden'), contains(0x374151FF));
+      });
+    },
+  );
 
   group('HTTP integrations', () {
     late NabrilaRuntime runtime;

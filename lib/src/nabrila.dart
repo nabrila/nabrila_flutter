@@ -8,6 +8,8 @@ import 'delivery.dart';
 import 'guard.dart';
 import 'navigation.dart';
 import 'network_hook.dart';
+import 'performance/performance_meter.dart';
+import 'performance/performance_options.dart';
 import 'replay/replay_options.dart';
 import 'replay/replay_recorder.dart';
 import 'runtime.dart';
@@ -60,7 +62,8 @@ class Nabrila {
   /// `PlatformDispatcher.instance.onError`, also when [app] sets its own.
   /// An uncaught error is recorded and then handed, once, to whoever would
   /// have got it without the SDK. [replay] sets how the moments before a
-  /// report are recorded; `NabrilaReplay.off` turns it off. [context]
+  /// report are recorded; `NabrilaReplay.off` turns it off. [performance]
+  /// sets how the app is measured (see [NabrilaPerformance]). [context]
   /// starts the pairs every report carries (see [setContext]). With
   /// [shake] true, shaking the phone opens the report too; it reads the
   /// motion sensor, which needs no permission. Every HTTP call made
@@ -96,6 +99,7 @@ class Nabrila {
     required void Function() app,
     String endpoint = defaultEndpoint,
     NabrilaReplay replay = const NabrilaReplay(),
+    NabrilaPerformance performance = const NabrilaPerformance(),
     Map<String, Object?> context = const {},
     bool shake = true,
     bool network = true,
@@ -124,8 +128,18 @@ class Nabrila {
         endpoint: endpoint,
         keepKeyOnDevice: keepKeyOnDevice,
       )..shake = shake;
+      final meter = made.performance = performance.enabled
+          ? PerformanceMeter(clock: made.now)
+          : null;
+      made.light.value = performance.light;
       made.replay = replay.enabled
-          ? ReplayRecorder(options: replay, clock: made.now)
+          ? ReplayRecorder(
+              options: replay,
+              clock: made.now,
+              meter: meter,
+              paces: made.paces,
+              touches: made.touches,
+            )
           : null;
       context.forEach(made.setContext);
       return made;

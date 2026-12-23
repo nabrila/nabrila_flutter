@@ -32,12 +32,25 @@ String clip(String value, int max) {
 
 bool _isHighSurrogate(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
 
+/// Which way a finger set off.
+enum SwipeWay {
+  up,
+  down,
+  left,
+  right;
+
+  /// [dx] and [dy] are what it moved, with y growing downwards.
+  static SwipeWay of(double dx, double dy) =>
+      dx.abs() > dy.abs() ? (dx > 0 ? right : left) : (dy > 0 ? down : up);
+}
+
 /// A recorded event. [fields] already hold plain JSON values; [toJson] adds
 /// `kind` and `tMs` (milliseconds since [origin], never negative).
 class RecordedEvent {
   RecordedEvent._(this.at, this.kind, this.fields);
 
-  final DateTime at;
+  /// When it happened; for a request, when its answer had arrived.
+  DateTime at;
   final String kind;
   final Map<String, Object?> fields;
 
@@ -45,11 +58,15 @@ class RecordedEvent {
   /// for a tap inside a `NabrilaMask` (or if either coordinate is missing/non-finite):
   /// where a finger lands on a masked PIN pad tells the PIN, and the viewer drops
   /// half-null coordinates.
+  ///
+  /// It is noted when the finger lands. If it goes on to drag something, [swipe]
+  /// says which way, never for a tap without a position.
   factory RecordedEvent.tap({
     required DateTime at,
     required double? xNorm,
     required double? yNorm,
     required String? targetHint,
+    SwipeWay? swipe,
   }) {
     final placed =
         xNorm != null && yNorm != null && xNorm.isFinite && yNorm.isFinite;
@@ -57,7 +74,13 @@ class RecordedEvent {
       'xNorm': placed ? xNorm.clamp(0.0, 1.0) : null,
       'yNorm': placed ? yNorm.clamp(0.0, 1.0) : null,
       'targetHint': targetHint == null ? null : clip(targetHint, _maxHint),
+      if (placed && swipe != null) 'swipe': swipe.name,
     });
+  }
+
+  /// The finger of this tap turned out to be dragging something.
+  void swiped(SwipeWay way) {
+    if (kind == 'tap' && fields['xNorm'] != null) fields['swipe'] = way.name;
   }
 
   factory RecordedEvent.navigation({
@@ -96,11 +119,13 @@ class RecordedEvent {
     Map<String, String>? resHeaders,
     String? reqBodyPreview,
     String? resBodyPreview,
+    bool pending = false,
   }) => RecordedEvent._(at, 'http', {
     'method': clip(method, 16),
     'sanitizedUrl': clip(sanitizedUrl, _maxUrl),
     'statusCode': ?statusCode,
     'durationMs': durationMs < 0 ? 0 : durationMs,
+    if (pending) 'pending': true,
     'reqBytes': ?reqBytes,
     'resBytes': ?resBytes,
     if (reqHeaders != null && reqHeaders.isNotEmpty) 'reqHeaders': reqHeaders,
@@ -110,6 +135,17 @@ class RecordedEvent {
     if (resBodyPreview != null)
       'resBodyPreview': clip(resBodyPreview, _maxBodyPreview),
   });
+
+  /// As it is now: a request changes until its body has been read.
+  RecordedEvent copy() => RecordedEvent._(at, kind, {...fields});
+
+  /// This request as it is [at] the moment of a report that does not wait for
+  /// the rest of its body.
+  RecordedEvent waiting(DateTime at, Duration soFar) => RecordedEvent._(
+    at,
+    kind,
+    {...fields, 'durationMs': soFar.inMilliseconds, 'pending': true},
+  );
 
   /// What [EventsStore] writes to disk: [at] as an absolute instant, the
   /// fields as they are (already redacted).
@@ -150,6 +186,7 @@ class RecordedEvent {
           xNorm: real(fields['xNorm']),
           yNorm: real(fields['yNorm']),
           targetHint: text(fields['targetHint']),
+          swipe: SwipeWay.values.asNameMap()[fields['swipe']],
         );
       case 'navigation':
         final action = text(fields['action']);
@@ -220,8 +257,7 @@ class EventBuffer {
   /// The newest event, or null while empty.
   RecordedEvent? get last => _events.isEmpty ? null : _events.last;
 
-  /// Puts [event] in place of the newest one. Events are never changed in
-  /// place, so a snapshot already taken keeps what it had.
+  /// Puts [event] in place of the newest one.
   void replaceLast(RecordedEvent event) {
     version++;
     if (_events.isEmpty) {
@@ -237,6 +273,16 @@ class EventBuffer {
     if (_events.length > capacity) {
       _events.removeRange(0, _events.length - capacity);
     }
+  }
+
+  /// [request] is in the buffer since its headers arrived: its body [took]
+  /// until [at], and its place is among what happened then.
+  void took(RecordedEvent request, Duration took, {required DateTime at}) {
+    if (!_events.remove(request)) return;
+    request
+      ..at = at
+      ..fields['durationMs'] = took.inMilliseconds;
+    add(request);
   }
 
   List<RecordedEvent> snapshot() => List.unmodifiable(_events);
@@ -256,14 +302,15 @@ class EventBuffer {
     }
   }
 
-  /// The instant `tMs` counts from, or null while empty.
+  /// When the oldest kept event happened, or null while empty.
   DateTime? get origin => _events.isEmpty ? null : _events.first.at;
 
-  /// Chronological JSON; `tMs` counts from the oldest kept event.
-  List<Map<String, Object?>> toJson() {
-    if (_events.isEmpty) return const [];
-    final origin = _events.first.at;
-    return [for (final e in _events) e.toJson(origin)];
+  /// Chronological JSON; `tMs` counts from [from], or from the oldest kept
+  /// event.
+  List<Map<String, Object?>> toJson([DateTime? from]) {
+    final start = from ?? origin;
+    if (start == null) return const [];
+    return [for (final e in _events) e.toJson(start)];
   }
 }
 

@@ -6,9 +6,21 @@ import 'events.dart' show clip;
 const String redacted = '[REDACTED]';
 
 const int _maxBodyPreview = 8000;
-const int _maxParsedBody = 200000;
+
+/// Most of a body that is read for its preview.
+const int maxParsedBody = 200000;
 const int _maxHeaders = 50;
 const int _maxHeaderValue = 1000;
+
+/// How far past what is kept a long text is still read, so a secret at the
+/// edge is seen whole.
+const int _cutMargin = 4096;
+
+/// A cut body must give this much past the preview before its first
+/// characters can be trusted.
+const int _cutSlack = 1000;
+const int _maxCachedNames = 256;
+const int _maxCachedNameLength = 64;
 
 final RegExp _sensitivePartsRe = RegExp(
   r'authorization|cookie|token|password|passwd|passcode|secret|api_key|api-key|apikey|private_key|private-key|privatekey|access_key|access-key|accesskey|session|credential|signature|jwt|bearer|csrf|xsrf|x-auth',
@@ -35,9 +47,21 @@ bool _isLowerOrDigit(int c) =>
 bool _isUpper(int c) => c >= 0x41 && c <= 0x5a;
 bool _isAlnum(int c) => _isLowerOrDigit(c) || _isUpper(c);
 
+/// The same header and key names come back on every call.
+final Map<String, bool> _judged = {};
+
 /// True for names like `Authorization`, `access_token`, `x-api-key`,
 /// `JSESSIONID`, `cvv` or the `X-Amz-Signature` of a presigned URL.
 bool isSensitiveName(String name) {
+  if (name.length > _maxCachedNameLength) return _judgeName(name);
+  final known = _judged[name];
+  if (known != null) return known;
+  final sensitive = _judgeName(name);
+  if (_judged.length >= _maxCachedNames) _judged.clear();
+  return _judged[name] = sensitive;
+}
+
+bool _judgeName(String name) {
   if (_sensitivePartsRe.hasMatch(name)) return true;
   final n = name.length;
   var i = 0;
@@ -209,22 +233,117 @@ String _sanitizeUrlText(String value) {
 /// large) is still cleaned with [redactText].
 String? sanitizeBody(String? body) {
   if (body == null || body.isEmpty) return null;
-  final text = clip(body, _maxParsedBody);
+  final text = clip(body, maxParsedBody);
+  final first = text.trimLeft();
+  final jsonLike = first.startsWith('{') || first.startsWith('[');
   String result;
   try {
-    result = jsonEncode(_redactJson(jsonDecode(text)));
+    // An object or array that does not end as one cannot parse: not worth
+    // trying on a long body.
+    if (jsonLike && !_jsonCloser.hasMatch(text.trimRight())) {
+      throw const FormatException('cut JSON');
+    }
+    result = _redactedJson(jsonDecode(text));
   } on Object {
-    final first = text.trimLeft();
-    final jsonLike = first.startsWith('{') || first.startsWith('[');
     // JSON cut at the preview limit does not parse: its pairs are still
     // cleaned, and every fallback goes through [redactText] last.
-    result = jsonLike
-        ? redactText(_redactJsonPairs(text))
+    final shape = jsonLike
+        ? _BodyShape.json
         : _looksLikeForm(text)
-        ? redactText(text.split('&').map(_redactPair).join('&'))
-        : redactText(text);
+        ? _BodyShape.form
+        : _BodyShape.text;
+    result = _redactedHead(text, shape, text.length < body.length);
   }
   return clip(result, _maxBodyPreview);
+}
+
+final RegExp _jsonCloser = RegExp(r'[}\]]$');
+
+/// The first [_maxBodyPreview] characters of the redacted JSON, as
+/// `jsonEncode` writes it, without walking what would be cut off anyway.
+String _redactedJson(Object? root) {
+  final out = StringBuffer();
+  void write(Object? value) {
+    if (value is String) {
+      out.write(jsonEncode(redactText(value)));
+    } else if (value is List) {
+      out.write('[');
+      for (var i = 0; i < value.length && out.length <= _maxBodyPreview; i++) {
+        if (i > 0) out.write(',');
+        write(value[i]);
+      }
+      out.write(']');
+    } else if (value is Map) {
+      out.write('{');
+      var comma = '';
+      for (final entry in value.entries) {
+        if (out.length > _maxBodyPreview) break;
+        final key = '${entry.key}';
+        out.write('$comma${jsonEncode(key)}:');
+        comma = ',';
+        if (isSensitiveName(key)) {
+          out.write(jsonEncode(redacted));
+        } else {
+          write(entry.value);
+        }
+      }
+      out.write('}');
+    } else {
+      out.write(jsonEncode(value));
+    }
+  }
+
+  write(root);
+  return out.toString();
+}
+
+enum _BodyShape { json, form, text }
+
+String _redactShape(String text, _BodyShape shape, bool truncated) =>
+    switch (shape) {
+      _BodyShape.json => _redact(_redactJsonPairs(text), truncated),
+      _BodyShape.text => _redact(text, truncated),
+      _BodyShape.form => _redact(
+        text.split('&').map(_redactPair).join('&'),
+        truncated,
+      ),
+    };
+
+/// Cleans as much of a long body as the preview needs, more when redaction
+/// leaves it short.
+String _redactedHead(String text, _BodyShape shape, bool clipped) {
+  for (var size = _maxBodyPreview + _cutMargin; size < text.length; size *= 2) {
+    final end = _safeCut(text, size, form: shape == _BodyShape.form);
+    if (end < _maxBodyPreview) {
+      continue;
+    }
+    final out = _redactShape(text.substring(0, end), shape, true);
+    if (out.length >= _maxBodyPreview + _cutSlack) return out;
+  }
+  return _redactShape(text, shape, clipped);
+}
+
+/// Characters no JWT, email or credential holds: a text can be cut after one.
+bool _isCutPoint(int c) => _isBareStop(c) || _isQuote(c);
+
+/// The end of the longest head of [text] within [limit] that does not split a
+/// token.
+int _safeCut(String text, int limit, {bool form = false}) {
+  for (var i = limit - 1; i >= 0; i--) {
+    final c = text.codeUnitAt(i);
+    if (form ? c == 0x26 /* & */ : _isCutPoint(c)) return i + 1;
+  }
+  return 0;
+}
+
+/// The first [max] characters of `redactText(text)`, reading only a little
+/// more than that. What follows the last safe place to cut is never shown: it
+/// may be half of a secret.
+String redactHead(String text, int max) {
+  final limit = max + _cutMargin;
+  if (text.length <= limit) return clip(redactText(text), max);
+  final head = text.substring(0, _safeCut(text, limit));
+  return clip('${_redact(head, true)}$redacted', max);
 }
 
 bool _isJsonWhitespace(int c) =>
@@ -340,20 +459,6 @@ String _redactJsonPairs(String text) {
 bool _looksLikeForm(String text) =>
     text.contains('=') && !text.contains(_whitespace);
 
-Object? _redactJson(Object? value) {
-  if (value is Map) {
-    return {
-      for (final e in value.entries)
-        '${e.key}': isSensitiveName('${e.key}')
-            ? redacted
-            : _redactJson(e.value),
-    };
-  }
-  if (value is List) return value.map(_redactJson).toList();
-  if (value is String) return redactText(value);
-  return value;
-}
-
 final RegExp _authScheme = RegExp(
   r'\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/]{8,}=*',
   caseSensitive: false,
@@ -369,6 +474,8 @@ final RegExp _jwt = RegExp(
 final RegExp _email = RegExp(
   r'(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}',
 );
+
+final RegExp _cookie = RegExp('cookie', caseSensitive: false);
 
 final RegExp _authHint = RegExp(r'(?:bearer|basic)\s', caseSensitive: false);
 
@@ -390,24 +497,84 @@ bool _isBareStop(int c) =>
     c == 0x7d /* } */ ||
     c == 0x5d /* ] */;
 
-int _scanQuotedEnd(String text, int start, int quote) {
-  var j = start + 1;
-  while (j < text.length) {
-    final c = text.codeUnitAt(j);
-    if (c == 0x5c /* \ */ ) {
-      j += 2;
-      continue;
-    }
-    if (c == quote) return j;
+bool _isQuote(int c) => c == 0x22 /* " */ || c == 0x27 /* ' */;
+bool _isOpener(int c) => c == 0x5b /* [ */ || c == 0x7b /* { */;
+
+/// How many strings deep the quote at [at] is, in JSON kept as text in other
+/// JSON: `"` is 0, `\"` is 1 and `\\\"` is 2. An escaped backslash before it
+/// does not count.
+int _depthOf(String text, int at, int from) {
+  var run = 0;
+  while (at - run > from && text.codeUnitAt(at - run - 1) == 0x5c /* \ */ ) {
+    run++;
+  }
+  var depth = 0;
+  while (run.isOdd) {
+    depth++;
+    run >>= 1;
+  }
+  return depth;
+}
+
+/// Where the value with no quotes that begins at [start] ends.
+int _scanBareEnd(String text, int start) {
+  var j = start;
+  while (j < text.length && !_isCutPoint(text.codeUnitAt(j))) {
     j++;
+  }
+  return j;
+}
+
+/// Where the quote at [at], [depth] strings deep, begins: at the backslashes
+/// that make it so.
+int _openingOf(int at, int depth) => at - ((1 << depth) - 1);
+
+/// Where the string that opens with the quote at [start] ends, after its
+/// closing one, or -1. When it was cut, the string around it ends first: then
+/// right before that.
+int _scanQuotedEnd(String text, int start, int depth) {
+  final quote = text[start];
+  for (
+    var j = text.indexOf(quote, start + 1);
+    j >= 0;
+    j = text.indexOf(quote, j + 1)
+  ) {
+    final at = _depthOf(text, j, start + 1);
+    if (at == depth) return j + 1;
+    if (at < depth) return _openingOf(j, at);
   }
   return -1;
 }
 
-/// Linear O(N) equivalent of matching `name=value` / `name: value` /
-/// `"name": "value"` anchored on `:` and `=`. Returns [text] untouched when
-/// nothing changes.
-String _redactPairs(String text) {
+/// Where the list or object that opens at [start] ends. When it was cut, right
+/// before the string around it ends ([depth] strings deep), or the end of the
+/// text.
+int _scanNestedEnd(String text, int start, int depth) {
+  var open = 0;
+  for (var j = start; j < text.length; j++) {
+    final c = text.codeUnitAt(j);
+    if (_isQuote(c)) {
+      final at = _depthOf(text, j, start);
+      if (at < depth) return _openingOf(j, at);
+      final end = _scanQuotedEnd(text, j, at);
+      if (end < 0) return text.length;
+      j = end - 1;
+    } else if (_isOpener(c)) {
+      open++;
+    } else if (c == 0x5d /* ] */ || c == 0x7d /* } */ ) {
+      open--;
+      if (open == 0) return j + 1;
+    }
+  }
+  return text.length;
+}
+
+/// Linear O(N) redaction of the values in `name=value`, `name: value` and
+/// `"name": "value"`, anchored on `:` and `=`. What the value of any other name
+/// holds is read too: a URL, or JSON kept as text. Returns [text] untouched when
+/// nothing changes. With [truncated], a sensitive value whose closing quote was
+/// cut off is redacted to the end.
+String _redactPairs(String text, bool truncated) {
   final n = text.length;
   var cursor = 0;
   var outStart = 0;
@@ -432,93 +599,80 @@ String _redactPairs(String text) {
     while (nameEnd > cursor && _isPairWs(text.codeUnitAt(nameEnd - 1))) {
       nameEnd--;
     }
-    if (nameEnd <= cursor) {
-      cursor = sep + 1;
-      continue;
+    final quote = nameEnd > cursor ? text.codeUnitAt(nameEnd - 1) : 0;
+    var depth = 0;
+    if (_isQuote(quote)) {
+      nameEnd--;
+      depth = _depthOf(text, nameEnd, cursor);
+      nameEnd = _openingOf(nameEnd, depth);
     }
-
-    int nameStart;
-    var nameEndIdx = nameEnd;
-    final maybeQuote = text.codeUnitAt(nameEnd - 1);
-    if (maybeQuote == 0x22 /* " */ || maybeQuote == 0x27 /* ' */ ) {
-      nameEndIdx = nameEnd - 1;
-      var p = nameEndIdx;
-      while (p > cursor &&
-          nameEndIdx - p < 64 &&
-          _isNameChar(text.codeUnitAt(p - 1))) {
-        p--;
-      }
-      final len = nameEndIdx - p;
-      if (len < 2 || p <= cursor || text.codeUnitAt(p - 1) != maybeQuote) {
-        cursor = sep + 1;
-        continue;
-      }
-      nameStart = p;
-    } else {
-      var p = nameEnd;
-      while (p > cursor &&
-          nameEnd - p < 64 &&
-          _isNameChar(text.codeUnitAt(p - 1))) {
-        p--;
-      }
-      if (nameEnd - p < 2) {
-        cursor = sep + 1;
-        continue;
-      }
-      nameStart = p;
+    var nameStart = nameEnd;
+    while (nameStart > cursor &&
+        nameEnd - nameStart < 64 &&
+        _isNameChar(text.codeUnitAt(nameStart - 1))) {
+      nameStart--;
     }
+    final opened =
+        !_isQuote(quote) ||
+        (nameStart > cursor && text.codeUnitAt(nameStart - 1) == quote);
+    cursor = sep + 1;
+    if (nameEnd - nameStart < 2 || !opened) continue;
+    final name = text.substring(nameStart, nameEnd);
+    if (!isSensitiveName(name)) continue;
 
-    var valStart = sep + 1;
+    var valStart = cursor;
     while (valStart < n && _isPairWs(text.codeUnitAt(valStart))) {
       valStart++;
     }
     if (valStart >= n) break;
-
-    final first = text.codeUnitAt(valStart);
-    var valEnd = -1;
-    var wrap = '';
-    if (first == 0x22 /* " */ || first == 0x27 /* ' */ ) {
-      wrap = first == 0x22 ? '"' : "'";
-      final end = _scanQuotedEnd(text, valStart, first);
-      if (end >= 0) {
-        valEnd = end + 1;
-      } else {
-        var p = valStart + 1;
-        while (p < n && !_isBareStop(text.codeUnitAt(p))) {
-          p++;
-        }
-        if (p > valStart + 1) valEnd = p;
-      }
-    } else if (text.startsWith(redacted, valStart)) {
-      valEnd = valStart + redacted.length;
-    } else {
-      var p = valStart;
-      while (p < n) {
-        final c = text.codeUnitAt(p);
-        if (_isBareStop(c) || c == 0x22 || c == 0x27) break;
-        p++;
-      }
-      if (p > valStart) valEnd = p;
-    }
-
-    if (valEnd < 0) {
-      cursor = sep + 1;
+    if (text.startsWith(redacted, valStart)) {
+      cursor = valStart + redacted.length;
       continue;
     }
 
-    if (isSensitiveName(text.substring(nameStart, nameEndIdx))) {
-      if (wrap.isNotEmpty ||
-          !text.startsWith(redacted, valStart) ||
-          valEnd != valStart + redacted.length) {
-        out ??= StringBuffer();
-        out
-          ..write(text.substring(outStart, valStart))
-          ..write(wrap)
-          ..write(redacted)
-          ..write(wrap);
-        outStart = valEnd;
+    var open = valStart;
+    while (open < n && text.codeUnitAt(open) == 0x5c /* \ */ ) {
+      open++;
+    }
+    int valEnd;
+    var wrap = '';
+    if (open < n && _isQuote(text.codeUnitAt(open))) {
+      wrap = text.substring(valStart, open + 1);
+      valEnd = _scanQuotedEnd(text, open, _depthOf(text, open, valStart));
+      if (valEnd < 0 && truncated) {
+        valEnd = n;
+      } else if (valEnd < 0) {
+        valEnd = open + 1;
+        while (valEnd < n && !_isBareStop(text.codeUnitAt(valEnd))) {
+          valEnd++;
+        }
+      }
+    } else if (_isOpener(text.codeUnitAt(valStart))) {
+      valEnd = _scanNestedEnd(text, valStart, depth);
+    } else {
+      valEnd = _scanBareEnd(text, valStart);
+      // One cookie after another: `Cookie: theme=dark; sid=abc`.
+      while (valEnd < n &&
+          text.codeUnitAt(valEnd) == 0x3b /* ; */ &&
+          _cookie.hasMatch(name)) {
+        do {
+          valEnd++;
+        } while (valEnd < n && _isPairWs(text.codeUnitAt(valEnd)));
+        valEnd = _scanBareEnd(text, valEnd);
+      }
+      // The backslashes before a quote are of that quote.
+      if (valEnd < n && _isQuote(text.codeUnitAt(valEnd))) {
+        final at = _openingOf(valEnd, _depthOf(text, valEnd, valStart));
+        valEnd = at < valStart ? valStart : at;
       }
     }
+    if (valEnd <= valStart + wrap.length) continue;
+    (out ??= StringBuffer())
+      ..write(text.substring(outStart, valStart))
+      ..write(wrap)
+      ..write(redacted)
+      ..write(wrap);
+    outStart = valEnd;
     cursor = valEnd;
   }
   if (out == null) return text;
@@ -529,7 +683,9 @@ String _redactPairs(String text) {
 /// Redacts what looks like a secret in free text (a log line, a body that
 /// is not JSON): `Bearer …` and `Basic …` credentials, JWTs, emails, and the value
 /// of any `name=value` or `name: value` whose name is sensitive.
-String redactText(String text) {
+String redactText(String text) => _redact(text, false);
+
+String _redact(String text, bool truncated) {
   if (text.isEmpty) return text;
   var out = text;
   if (out.length >= 14 &&
@@ -541,7 +697,9 @@ String redactText(String text) {
     out = out.replaceAllMapped(_authScheme, (m) => '${m[1]} $redacted');
   }
   if (out.contains('eyJ')) out = out.replaceAll(_jwt, redacted);
-  if (out.contains(':') || out.contains('=')) out = _redactPairs(out);
+  if (out.contains(':') || out.contains('=')) {
+    out = _redactPairs(out, truncated);
+  }
   if (out.contains('@')) out = out.replaceAll(_email, redacted);
   return out;
 }

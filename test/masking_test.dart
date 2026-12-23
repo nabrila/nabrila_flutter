@@ -430,6 +430,307 @@ void main() {
     }
   });
 
+  testWidgets('what hangs out of a mask is covered too, and only that', (
+    tester,
+  ) async {
+    const secret = ColoredBox(color: _green);
+    for (final (name, mask) in [
+      ('solid', NabrilaMask.solid.call),
+      ('skeleton', NabrilaMask.new),
+    ]) {
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        _scene(
+          key,
+          Padding(
+            padding: const EdgeInsets.all(80),
+            child: mask(
+              child: SizedBox(
+                width: 100,
+                height: 100,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // A badge on the corner, and a card moved out of its place.
+                    const Positioned(
+                      left: 90,
+                      top: -30,
+                      width: 40,
+                      height: 20,
+                      child: Text(
+                        '4242',
+                        style: TextStyle(color: _green, fontSize: 16),
+                      ),
+                    ),
+                    if (name == 'solid')
+                      Positioned(
+                        left: 0,
+                        top: 60,
+                        width: 40,
+                        height: 20,
+                        child: Transform.translate(
+                          offset: const Offset(0, 70),
+                          child: secret,
+                        ),
+                      ),
+                    // A list keeps rows below its end that nobody sees.
+                    Positioned.fill(
+                      top: 50,
+                      child: ListView(
+                        padding: EdgeInsets.zero,
+                        children: [
+                          for (var i = 0; i < 20; i++)
+                            const SizedBox(height: 30, child: Text('row')),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (final MapEntry(key: where, value: shot) in (await _both(
+        tester,
+        key,
+      )).entries) {
+        expect(shot.find(_green).count, 0, reason: '$name $where');
+        // Right below the mask, where the rows nobody sees would be.
+        expect(shot.at(150, 195), [255, 255, 255, 255], reason: '$name $where');
+      }
+    }
+  });
+
+  testWidgets('a covered row that goes under the bar is cut by it', (
+    tester,
+  ) async {
+    for (final (name, mask) in [
+      ('solid', NabrilaMask.solid.call),
+      ('skeleton', NabrilaMask.new),
+    ]) {
+      final key = GlobalKey();
+      final list = ScrollController(initialScrollOffset: 30);
+      addTearDown(list.dispose);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            home: Scaffold(
+              backgroundColor: _white,
+              appBar: AppBar(backgroundColor: _blue, toolbarHeight: 60),
+              body: ListView(
+                controller: list,
+                children: [
+                  for (var i = 0; i < 40; i++)
+                    mask(
+                      child: const SizedBox(
+                        height: 50,
+                        child: Text(
+                          'secret',
+                          style: TextStyle(color: _green, fontSize: 40),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      for (final MapEntry(key: where, value: shot) in (await _both(
+        tester,
+        key,
+      )).entries) {
+        expect(shot.find(_green).count, 0, reason: '$name $where');
+        for (var y = 2; y < 58; y += 4) {
+          final px = shot.at(20, y);
+          expect(px[2] - px[0], greaterThan(200), reason: '\$name \$where \$y');
+        }
+      }
+    }
+  });
+
+  testWidgets('a menu over the bar is not cut by the list its button is in', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    final menu = OverlayPortalController();
+    final list = ScrollController(initialScrollOffset: 30);
+    addTearDown(list.dispose);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: Scaffold(
+            backgroundColor: _white,
+            appBar: AppBar(backgroundColor: _blue, toolbarHeight: 60),
+            body: ListView(
+              controller: list,
+              children: [
+                OverlayPortal(
+                  controller: menu,
+                  overlayChildBuilder: (_) => const Positioned(
+                    left: 10,
+                    top: 5,
+                    child: NabrilaMask(
+                      child: Text(
+                        'secret',
+                        style: TextStyle(color: _green, fontSize: 30),
+                      ),
+                    ),
+                  ),
+                  child: const SizedBox(height: 50),
+                ),
+                const SizedBox(height: 3000),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    menu.show();
+    await tester.pump();
+    expect(find.text('secret'), findsOneWidget);
+    for (final MapEntry(key: where, value: shot) in (await _both(
+      tester,
+      key,
+    )).entries) {
+      expect(shot.find(_green).count, 0, reason: where);
+    }
+  });
+
+  testWidgets('nothing is cut under a header one can see through', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    final list = ScrollController(initialScrollOffset: 30);
+    addTearDown(list.dispose);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: Scaffold(
+            backgroundColor: _white,
+            body: CustomScrollView(
+              controller: list,
+              slivers: [
+                const SliverAppBar(
+                  pinned: true,
+                  toolbarHeight: 60,
+                  backgroundColor: Color(0x00000000),
+                  elevation: 0,
+                  scrolledUnderElevation: 0,
+                ),
+                SliverList.builder(
+                  itemCount: 40,
+                  itemBuilder: (_, _) => const NabrilaMask(
+                    child: SizedBox(
+                      height: 50,
+                      child: Text(
+                        'secret',
+                        style: TextStyle(color: _green, fontSize: 40),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final MapEntry(key: where, value: shot) in (await _both(
+      tester,
+      key,
+    )).entries) {
+      expect(shot.find(_green).count, 0, reason: where);
+    }
+  });
+
+  testWidgets('text that is let out of its box', (tester) async {
+    const wide = SizedBox(
+      width: 60,
+      height: 20,
+      child: Text(
+        '4021 3344 9000',
+        softWrap: false,
+        overflow: TextOverflow.visible,
+        style: TextStyle(fontSize: 20, color: _green),
+      ),
+    );
+    const tall = SizedBox(
+      width: 60,
+      height: 20,
+      child: Text(
+        '4021 3344 9000',
+        overflow: TextOverflow.visible,
+        style: TextStyle(fontSize: 20, color: _green),
+      ),
+    );
+    for (final text in const [wide, tall]) {
+      final key = GlobalKey();
+      await tester.pumpWidget(_scene(key, NabrilaMask.solid(child: text)));
+      for (final MapEntry(key: where, value: shot) in (await _both(
+        tester,
+        key,
+      )).entries) {
+        expect(shot.find(_green).count, 0, reason: where);
+      }
+
+      // Its dots take the color of the text, so here they are measured.
+      await tester.pumpWidget(_scene(key, NabrilaMask(child: text)));
+      final written = tester.renderObject<RenderParagraph>(
+        find.byType(RichText),
+      );
+      final dots =
+          scanMasks(
+                key.currentContext! as Element,
+                key.currentContext!.findRenderObject()! as RenderBox,
+              ).shapes
+              .map((shape) => shape.rect)
+              .reduce((a, b) => a.expandToInclude(b));
+      expect(dots.width, greaterThanOrEqualTo(written.textSize.width));
+      expect(dots.height, greaterThanOrEqualTo(written.textSize.height));
+    }
+  });
+
+  // The boxes say where things are laid out. These paint them somewhere else,
+  // so no picture is taken meanwhile.
+  testWidgets('what is private and painted away from its box', (tester) async {
+    final key = GlobalKey();
+    final value = TextEditingController(text: '4111 1111');
+    Future<bool> frozen(Widget child) async {
+      await tester.pumpWidget(_scene(key, child));
+      return scanMasks(
+        key.currentContext! as Element,
+        key.currentContext!.findRenderObject()! as RenderBox,
+      ).frozen;
+    }
+
+    const card = NabrilaMask(child: Text('4111'));
+    Widget pulled(double strength, Widget child) => StretchEffect(
+      stretchStrength: strength,
+      axis: Axis.vertical,
+      child: child,
+    );
+    expect(await frozen(pulled(0.3, card)), isTrue);
+    expect(await frozen(pulled(0, card)), isFalse, reason: 'at rest');
+    expect(await frozen(pulled(0.3, const Text('Menu'))), isFalse);
+
+    Widget glass(Widget child) => Stack(
+      children: [
+        child,
+        const RawMagnifier(size: Size(80, 40), magnificationScale: 2),
+      ],
+    );
+    expect(await frozen(glass(_field(value))), isTrue);
+    expect(await frozen(glass(const Text('Menu'))), isFalse);
+  });
+
   testWidgets('CustomPaint and solid masks are covered whole', (tester) async {
     final key = GlobalKey();
     await tester.pumpWidget(

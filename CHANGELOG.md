@@ -1,3 +1,119 @@
+## 0.7.0
+
+- The replay now plays like a video in the viewer. Next to the pictures, the
+  phone measures how the app moves (the finger, the lists, and the screens,
+  sheets and dialogs that come and go), and the viewer moves the real pictures
+  along those measures at the display's own rate. It adds about 1.7 KB to a
+  report and does nothing while the app is still. In our test session it takes 44
+  pictures, where the last version would have taken 58. Nothing is kept of a
+  finger that touches a `NabrilaMask`, even one that comes in from outside or
+  finds the mask below it, nor of a list inside a mask or a text field.
+- Every report now says how the app ran on the phone of the person testing:
+  when it froze and for how long, how long it took to answer a tap, to open each
+  screen and to have it complete, how smoothly it moved, and the CPU and memory
+  it used, with whether the phone was hot, saving battery or short of memory. The
+  time the SDK itself takes is measured apart and never added to the app. The
+  viewer shows it in **Performance** and a coding agent reads it in the report.
+  Turn it off with `performance: NabrilaPerformance.off`.
+- New: a small light over the app, green, yellow or red, that says how it runs
+  on this phone right now, and what froze when it does. The person testing turns
+  it on at the end of the report, or start with it:
+  `performance: const NabrilaPerformance(light: true)`. It is never in the
+  screenshot or in the replay.
+- Sharper replays: pictures are kept at up to 1.5x density (it was 1x), so small
+  text reads better. A picture takes about 48 KB of memory instead of 28, and the
+  video of a report grows about 7 %. `maxMemoryBytes` is now 6 MB and `maxSide`
+  1440 by default; if you set them, yours still count.
+- The replay adapts to each phone better. It starts from what the phone is (its
+  memory, and the performance class Android declares), remembers in the app's
+  private storage what worked last time, and tries more less often when the last
+  try was too much. When something holds it back, the report says when and why:
+  how long each picture took, battery saver, heat or little memory. A stretch
+  without pictures no longer looks like an app that froze.
+- A slow phone keeps a replay you can read. It used to shrink its pictures to a
+  third; now it takes them at 1x or more and only less often, plus one at each
+  touch, one when a screen settles and some while a list moves. Against the real
+  screen those are closer than more of them at half the size.
+- A finger that drags is now told as a swipe, with the way it went, and not as a
+  tap.
+- Less work on Android while nothing happens: the accelerometer that notices a
+  shake is read 10 times a second instead of 50 until the phone moves. A shake is
+  found as fast as before.
+- Fixed: on iOS, text in a list on the move could not be read in the replay
+  video. Its encoder gave those pictures the fewest bits. Now each picture gets
+  what it needs for what changed in it. On Android every picture gets the same
+  share, so a long, quiet replay stays as sharp as a busy one.
+- The replay video says which colors it uses (BT.709), so browsers show the ones
+  of the app. On Android they came out slightly off.
+- Fixed: the replay video of an Android phone lost up to 15 pixels on its right
+  and bottom edges, and iOS shrank each picture to fit. Both keep the whole
+  picture at its own size now.
+- The viewer moves a carousel inside a page along with the page, and paints it
+  only where it is seen. A notice that two screens have in the same place stays
+  there while one covers the other.
+- A tap on a bare spot is now named after the app's own widget there: `PlanCard`
+  and not the `Container` in it, `OrdersPage` and not `ScrollNotificationObserver`.
+  That is what leads to the code. When there is none, or a screen was still on
+  its way in, the tap keeps only its position.
+- Pictures are taken where they are worth it: none while a screen slides in or
+  out, one as soon as it stops, a list on the move by the distance it covers, and
+  one as soon as the app can have shown an answer of the network, so an error is
+  seen when it came up. Each one says when what it shows appeared.
+- Fixed: a tap between two keys of a masked pad kept its position, and one on a
+  see-through layer over a mask kept its position and its label. Neither is kept
+  now.
+- Fixed: `NabrilaMask.solid` covered its own box and not what its child paints
+  out of it, such as a badge on a corner. It covers both now, in the screenshot
+  and in the replay. `NabrilaMask` already did.
+- Fixed: a PIN typed on a pad inside `NabrilaMask` could be read from the
+  replay. The digits were covered, but the key that glows when it is pressed was
+  not. No picture is taken of a mask now until what was pressed has gone out, and
+  a report opened at that moment covers the mask whole. A control whose color
+  stays, such as the option that was picked, needs `NabrilaMask.solid`.
+- Fixed: private text could show while it was painted away from its place: in a
+  list stretched past its end on Android, in the magnifier of a text field, and
+  in a page that scrolled right after it was painted, as a form does when the
+  keyboard opens.
+- Fixed: what leaves a `NabrilaMask` was not covered. That is the menu of a
+  control in it (`DropdownButton`, `PopupMenuButton`, a picker, a context menu), a
+  `Hero` that flies from it to another screen, and what a finger drags or puts in
+  another place. A dialog, a sheet or a page that such a control opens is a
+  screen of its own and needs its own mask.
+- Fixed: masked text that is painted out of its own box showed there.
+- Fixed: a PIN could be read from the glow of its keys also when they were
+  pressed without a finger, with a keyboard or a screen reader. And a finger on a
+  masked keypad drawn over the app, in an overlay, kept its path.
+- Fixed: shaking the phone did nothing while something private was on the move.
+  The report opens now. If what is private does not come to rest in half a
+  second, the screenshot is gray and says why.
+- Fixed: a password or a token could be read in a line of the console, in an
+  error and in a body. `[REDACTED]` now covers them also in the address that a
+  line prints (`?token=…`), in a list or a map under a name that sounds like a
+  secret, in JSON written inside JSON and in every cookie of a header, not only
+  the first. Up to now, 14 of 15 common ways to print one left it in sight.
+- A request that has no answer yet when the report is opened is in it, as
+  pending, with how long it has been waiting: often that is the bug, and it was
+  nowhere. The time of a request now runs until your app has read the whole
+  answer. It used to stop at the headers.
+- Fixed: a report from Android said the name of the system build
+  (`BP22.250325.006`) and not the version. It says `Android 16 (API 36)` now.
+- Fixed: with tabs that keep their state, the report told a change of tab up to
+  0.4 seconds after it happened. It has the time of the picture that showed it.
+- Fixed: a mask that scrolled under the app bar was painted over the bar. It is
+  now cut where the list cuts it.
+- Fixed: a replay that began before the first event of the report showed those
+  moments as one still picture. Events, pictures and movement now count from the
+  same instant, the oldest of them.
+- One slow picture no longer passes for a slow phone. The first one after the app
+  opens costs more than the rest, and it alone used to halve the size and the
+  rate of the replay for several seconds.
+- Very long log lines and bodies no longer hold the UI isolate: redacting a 1 MB
+  line went from 48.6 ms to 0.4 ms and a 2 MB JSON body from 10.5 ms to 0.2 ms
+  (measured on a computer). Two things change in what a report keeps: a line of
+  more than 8,096 characters without a single space is written as `[REDACTED]`,
+  and in a body of more than 200,000 characters a sensitive value whose quotes
+  never close is hidden to the end.
+
 ## 0.6.2
 
 - Fixed App Store builds for iOS: the replay's JPEG encoder used `UTType`, which

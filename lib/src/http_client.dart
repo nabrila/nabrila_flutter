@@ -8,6 +8,7 @@ import 'guard.dart';
 import 'network_claims.dart';
 import 'redaction.dart';
 import 'runtime.dart';
+import 'watched_call.dart';
 
 /// Most bytes of a body read for its preview; the rest still streams to
 /// the app, untouched.
@@ -45,10 +46,11 @@ class NabrilaHttpClient extends http.BaseClient {
       final reqHeaders = {
         for (final e in request.headers.entries) e.key: [e.value],
       };
-      return (Stopwatch()..start(), runtime.session, reqBody, reqHeaders);
+      final call = WatchedCall.start(request.method, request.url);
+      return (Stopwatch()..start(), runtime.session, reqBody, reqHeaders, call);
     });
     if (start == null) return _inner.send(request);
-    final (watch, session, reqBody, reqHeaders) = start;
+    final (watch, session, reqBody, reqHeaders, call) = start;
 
     final http.StreamedResponse response;
     try {
@@ -56,7 +58,7 @@ class NabrilaHttpClient extends http.BaseClient {
       // wrapper: the call is recorded once, with what this wrapper keeps.
       response = await runZoned(
         () => _inner.send(request),
-        zoneValues: {recordedByWrapper: true},
+        zoneValues: {recordedByWrapper: call ?? true},
       );
     } catch (_) {
       SdkGuard.run(
@@ -71,6 +73,7 @@ class NabrilaHttpClient extends http.BaseClient {
           reqHeaders: reqHeaders,
           reqBody: reqBody,
           startedIn: session,
+          call: call,
         ),
       );
       rethrow;
@@ -92,6 +95,7 @@ class NabrilaHttpClient extends http.BaseClient {
         },
         reqBody: reqBody,
         startedIn: session,
+        call: call,
       ),
     );
     if (!captureBodies ||

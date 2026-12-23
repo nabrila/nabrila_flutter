@@ -12,15 +12,18 @@ final _bug = find.byIcon(Icons.bug_report_outlined);
 final _observer = Nabrila.navigatorObserver;
 final _appNavigator = GlobalKey<NavigatorState>();
 
-Widget _app() => NabrilaScope(
+Widget _app(Widget home) => NabrilaScope(
   child: MaterialApp(
     navigatorKey: _appNavigator,
     navigatorObservers: [_observer],
-    home: const Scaffold(body: Center(child: Text('Home'))),
+    home: Scaffold(body: Center(child: home)),
   ),
 );
 
-Future<void> _open(WidgetTester tester) async {
+Future<void> _open(
+  WidgetTester tester, {
+  Widget home = const Text('Home'),
+}) async {
   final dir = Directory.systemTemp.createTempSync('nabrila-flow-test');
   addTearDown(() => dir.deleteSync(recursive: true));
   final runtime = NabrilaRuntime(
@@ -29,7 +32,7 @@ Future<void> _open(WidgetTester tester) async {
   );
   addTearDown(runtime.delivery.dispose);
   Nabrila.debugSetRuntime(runtime);
-  await tester.pumpWidget(_app());
+  await tester.pumpWidget(_app(home));
   await tester.runAsync(() async {
     await tester.tap(_bug);
     for (var i = 0; i < 40 && find.text('Next').evaluate().isEmpty; i++) {
@@ -80,6 +83,23 @@ void main() {
     await tester.tapAt(tester.getTopLeft(field) - const Offset(0, 40));
     await tester.pump();
     expect(tester.testTextInput.isVisible, isFalse);
+    await _drainRouteScan(tester);
+  });
+
+  testWidgets('it opens while something private is out of its place', (
+    tester,
+  ) async {
+    final page = SnapshotController(allowSnapshotting: true);
+    addTearDown(page.dispose);
+    // Never still: the old picture of a page has no masks where they are.
+    await _open(
+      tester,
+      home: SnapshotWidget(
+        controller: page,
+        child: const NabrilaMask(child: Text('4021')),
+      ),
+    );
+    expect(find.text('Next'), findsOneWidget);
     await _drainRouteScan(tester);
   });
 

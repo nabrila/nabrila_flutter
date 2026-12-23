@@ -10,8 +10,10 @@ import 'package:http/testing.dart';
 import 'package:nabrila/src/delivery.dart';
 import 'package:nabrila/src/envelope.dart';
 import 'package:nabrila/src/events.dart';
+import 'package:nabrila/src/phone_class.dart';
 import 'package:nabrila/src/redaction.dart';
 import 'package:nabrila/src/remote_config.dart';
+import 'package:nabrila/src/replay/pace_log.dart';
 import 'package:nabrila/src/replay/replay_codec.dart';
 import 'package:nabrila/src/replay/replay_governor.dart';
 import 'package:nabrila/src/replay/replay_recorder.dart';
@@ -152,25 +154,78 @@ void main() {
       }
     });
 
+    Signals signals(Object? raw) => raw is! Map<String, dynamic>
+        ? const Signals()
+        : Signals(
+            lowMemory: raw['lowMemory'] as bool,
+            powerSave: raw['powerSave'] as bool,
+            thermal: raw['thermal'] as int,
+            freeDiskBytes: raw['freeDiskBytes'] as int?,
+          );
+
+    Pace? pace(Object? raw) => raw is! Map<String, dynamic>
+        ? null
+        : Pace(raw['step'] as int, raw['patience'] as int);
+
+    test('PaceLog matches Kotlin and Swift vectors', () {
+      DateTime at(Object? ms) =>
+          DateTime.fromMillisecondsSinceEpoch(ms! as int, isUtc: true);
+      for (final raw
+          in (fixture['replayPace'] as List).cast<Map<String, dynamic>>()) {
+        final log = PaceLog();
+        for (final change
+            in (raw['changes'] as List).cast<Map<String, dynamic>>()) {
+          final why = change['why'] as String?;
+          log.note(
+            at(change['atMs']),
+            ReplayMode(
+              (change['scale'] as num).toDouble(),
+              change['intervalMs'] as int,
+              paused: change['paused'] as bool,
+              videoAllowed: true,
+              why: why == null ? null : PaceReason.values.byName(why),
+              tookMs: change['tookMs'] as int?,
+            ),
+          );
+        }
+        expect(
+          log.toJson(
+            at(raw['originMs']),
+            from: at(raw['fromMs']),
+            until: at(raw['untilMs']),
+          ),
+          raw['expect'],
+          reason: raw['name'] as String,
+        );
+      }
+    });
+
     test('ReplayGovernor matches Kotlin and Swift vectors', () {
       for (final raw
           in (fixture['replayGovernor'] as List).cast<Map<String, dynamic>>()) {
         final gov = ReplayGovernor(
           baseIntervalMs: raw['baseIntervalMs'] as int,
         );
-        for (final ms in (raw['captures'] as List).cast<num>()) {
-          gov.captured(ms);
-        }
-        final sig = raw['signals'] as Map<String, dynamic>;
-        final mode = gov.mode(
-          Signals(
-            lowMemory: sig['lowMemory'] as bool,
-            powerSave: sig['powerSave'] as bool,
-            thermal: sig['thermal'] as int,
-            freeDiskBytes: sig['freeDiskBytes'] as int?,
-          ),
+        gov.begin(
+          PhoneClass.values.byName(raw['phone'] as String),
+          pace(raw['last']),
         );
+        for (final capture
+            in (raw['captures'] as List).cast<Map<String, dynamic>>()) {
+          for (var i = 0; i < (capture['times'] as int); i++) {
+            final full = gov.mode(const Signals()).scale == 1;
+            gov.captured(
+              (full ? capture['fullMs'] ?? capture['ms'] : capture['ms'])
+                  as num,
+              signals(raw['during']),
+            );
+          }
+        }
+        final mode = gov.mode(signals(raw['signals']));
         final exp = raw['expect'] as Map<String, dynamic>;
+        expect(mode.why?.name, exp['why'], reason: raw['name'] as String);
+        expect(mode.tookMs, exp['tookMs'], reason: raw['name'] as String);
+        expect(gov.pace, pace(exp['pace']), reason: raw['name'] as String);
         expect(
           mode.scale,
           (exp['scale'] as num).toDouble(),

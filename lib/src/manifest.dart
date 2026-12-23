@@ -6,7 +6,7 @@ import 'redaction.dart';
 const int maxNoteLength = 1000;
 
 /// Version of this SDK, sent as `app.sdkVersion`.
-const String sdkVersion = '0.6.2';
+const String sdkVersion = '0.7.0';
 
 /// The git commit the build came from, set with
 /// `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)`; empty when unset.
@@ -104,7 +104,8 @@ void putContext(Map<String, String> context, String key, Object? value) {
       : clip(redactText('$value'), _maxContextValue);
 }
 
-/// Builds `ReportManifestV1` (architecture.md, section 3.4).
+/// Builds `ReportManifestV1` (architecture.md, section 3.4). [origin] is the
+/// instant every `tMs` counts from; the oldest event without it.
 Map<String, Object?> buildManifest({
   required DateTime capturedAt,
   required String note,
@@ -112,9 +113,11 @@ Map<String, Object?> buildManifest({
   required String? activeRoute,
   required DeviceInfo device,
   required EventBuffer events,
+  DateTime? origin,
   String? kind,
   Map<String, Object?>? element,
   Map<String, String> context = const {},
+  Map<String, Object?>? performance,
 }) {
   final trimmed = note.trim();
   return {
@@ -144,6 +147,7 @@ Map<String, Object?> buildManifest({
       'textScaleFactor': device.textScaleFactor,
       if (device.locale != null) 'locale': clip(device.locale!, 20),
     },
-    'events': events.toJson(),
+    'events': events.toJson(origin),
+    'performance': ?performance,
   };
 }

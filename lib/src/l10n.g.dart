@@ -48,6 +48,7 @@ mixin NabrilaStringGetters {
   String get pointMarked => string('pointMarked');
   String get clearPoint => string('clearPoint');
   String get nativeView => string('nativeView');
+  String get hiddenScreen => string('hiddenScreen');
   String get included => string('included');
   String get includedScreenshot => string('includedScreenshot');
   String get includedReplay => string('includedReplay');
@@ -86,6 +87,28 @@ mixin NabrilaStringGetters {
   String get logMany => string('logMany');
   String get listThree => string('listThree');
   String get listFour => string('listFour');
+  String get includedPerformance => string('includedPerformance');
+  String get liveTitle => string('liveTitle');
+  String get liveShow => string('liveShow');
+  String get liveShowHint => string('liveShowHint');
+  String get liveHide => string('liveHide');
+  String get liveGood => string('liveGood');
+  String get liveFair => string('liveFair');
+  String get livePoor => string('livePoor');
+  String get liveWaiting => string('liveWaiting');
+  String get liveStalled => string('liveStalled');
+  String get liveMotion => string('liveMotion');
+  String get liveMotionValue => string('liveMotionValue');
+  String get liveTap => string('liveTap');
+  String get liveStall => string('liveStall');
+  String get liveReady => string('liveReady');
+  String get liveRequest => string('liveRequest');
+  String get livePhone => string('livePhone');
+  String get liveCpu => string('liveCpu');
+  String get liveHot => string('liveHot');
+  String get livePowerSave => string('livePowerSave');
+  String get liveLowMemory => string('liveLowMemory');
+  String get liveDebug => string('liveDebug');
 }
 
 const Map<String, Map<String, String>> nabrilaCatalog = {
@@ -139,10 +162,10 @@ const Map<String, String> nabrilaStringsEn = {
   'pointMarked': 'Spot marked',
   'clearPoint': 'Remove the mark',
   'nativeView': 'Native view · may differ',
+  'hiddenScreen': 'Screen hidden to protect something private',
   'included': 'What gets sent',
   'includedScreenshot': 'This screenshot, with your drawings. The zones the app marks as private are covered.',
-  'includedReplay':
-      'The last {n} s on screen, with text fields and private zones covered.',
+  'includedReplay': 'The last {n} s on screen, with the path of your finger. Text fields and private zones are covered.',
   'includedEvents': '{taps} taps, {screens} screen changes, {requests} network requests and {logs} log lines.',
   'includedBodies': 'Requests keep their headers and bodies, with passwords, tokens and cookies replaced by [REDACTED].',
   'includedNoBodies': 'Requests go without headers or bodies: method, address without secrets, status and time.',
@@ -179,6 +202,29 @@ const Map<String, String> nabrilaStringsEn = {
   'logMany': '{n} log lines',
   'listThree': '{a}, {b} and {c}',
   'listFour': '{a}, {b}, {c} and {d}',
+  'includedPerformance': 'How the app ran: how smoothly each screen moved, how fast it answered, opened and loaded, and when it froze.',
+  'liveTitle': 'Performance right now',
+  'liveShow': 'Show performance live',
+  'liveShowHint': 'A small light over the app: green, yellow or red.',
+  'liveHide': 'Hide',
+  'liveGood': 'Runs well',
+  'liveFair': 'A bit slow',
+  'livePoor': 'Slow',
+  'liveWaiting': 'Measuring',
+  'liveStalled': 'Froze for {ms} ms',
+  'liveMotion': 'Motion',
+  'liveMotionValue': '{n}% smooth',
+  'liveTap': 'Answer to a tap',
+  'liveStall': 'Longest freeze',
+  'liveReady': 'Screen ready in',
+  'liveRequest': 'Slowest request',
+  'livePhone': 'Phone',
+  'liveCpu': 'CPU {n}%',
+  'liveHot': 'The phone is hot, and that slows apps down.',
+  'livePowerSave': 'Battery saver is on, and that slows apps down.',
+  'liveLowMemory': 'The phone is low on memory.',
+  'liveDebug':
+      'This is a debug build: it runs slower than the app people install.',
 };
 
 const Map<String, String> nabrilaStringsEs = {
@@ -226,9 +272,10 @@ const Map<String, String> nabrilaStringsEs = {
   'pointMarked': 'Punto marcado',
   'clearPoint': 'Quitar la marca',
   'nativeView': 'Vista nativa · puede diferir',
+  'hiddenScreen': 'Pantalla tapada para cuidar algo privado',
   'included': 'Qué se envía',
   'includedScreenshot': 'Esta captura, con lo que dibujaste. Las zonas que la app marca como privadas salen tapadas.',
-  'includedReplay': 'Los últimos {n} s en pantalla, con los campos de texto y las zonas privadas tapados.',
+  'includedReplay': 'Los últimos {n} s en pantalla, con el camino del dedo. Los campos de texto y las zonas privadas salen tapados.',
   'includedEvents': '{taps} toques, {screens} cambios de pantalla, {requests} solicitudes de red y {logs} líneas de registro.',
   'includedBodies': 'Las solicitudes llevan cabeceras y cuerpos, con contraseñas, tokens y cookies cambiados por [REDACTED].',
   'includedNoBodies': 'Las solicitudes van sin cabeceras ni cuerpos: método, dirección sin secretos, estado y tiempo.',
@@ -265,6 +312,28 @@ const Map<String, String> nabrilaStringsEs = {
   'logMany': '{n} líneas de registro',
   'listThree': '{a}, {b} y {c}',
   'listFour': '{a}, {b}, {c} y {d}',
+  'includedPerformance': 'Cómo rindió la app: qué tan fluida se movió cada pantalla, qué tan rápido respondió, abrió y cargó, y cuándo se trabó.',
+  'liveTitle': 'Rendimiento ahora',
+  'liveShow': 'Ver el rendimiento en vivo',
+  'liveShowHint': 'Una luz pequeña sobre la app: verde, amarilla o roja.',
+  'liveHide': 'Ocultar',
+  'liveGood': 'Va bien',
+  'liveFair': 'Algo lenta',
+  'livePoor': 'Lenta',
+  'liveWaiting': 'Midiendo',
+  'liveStalled': 'Se trabó {ms} ms',
+  'liveMotion': 'Movimiento',
+  'liveMotionValue': '{n} % fluido',
+  'liveTap': 'Respuesta al toque',
+  'liveStall': 'Traba más larga',
+  'liveReady': 'Pantalla lista en',
+  'liveRequest': 'Solicitud más lenta',
+  'livePhone': 'Teléfono',
+  'liveCpu': 'CPU {n} %',
+  'liveHot': 'El teléfono está caliente y eso frena las apps.',
+  'livePowerSave': 'El ahorro de batería está activo y eso frena las apps.',
+  'liveLowMemory': 'Al teléfono le queda poca memoria.',
+  'liveDebug': 'Es una compilación de depuración: va más lenta que la app que instala la gente.',
 };
 
 const Map<String, String> nabrilaStringsPt = {
@@ -312,9 +381,10 @@ const Map<String, String> nabrilaStringsPt = {
   'pointMarked': 'Ponto marcado',
   'clearPoint': 'Tirar a marca',
   'nativeView': 'View nativa · pode diferir',
+  'hiddenScreen': 'Tela coberta para proteger algo privado',
   'included': 'O que é enviado',
   'includedScreenshot': 'Esta captura, com seus desenhos. As áreas que o app marca como privadas saem cobertas.',
-  'includedReplay': 'Os últimos {n} s na tela, com campos de texto e áreas privadas cobertos.',
+  'includedReplay': 'Os últimos {n} s na tela, com o caminho do dedo. Campos de texto e áreas privadas saem cobertos.',
   'includedEvents': '{taps} toques, {screens} trocas de tela, {requests} requisições de rede e {logs} linhas de log.',
   'includedBodies': 'As requisições levam cabeçalhos e corpos, com senhas, tokens e cookies trocados por [REDACTED].',
   'includedNoBodies': 'As requisições vão sem cabeçalhos nem corpos: método, endereço sem segredos, status e tempo.',
@@ -351,4 +421,27 @@ const Map<String, String> nabrilaStringsPt = {
   'logMany': '{n} linhas de log',
   'listThree': '{a}, {b} e {c}',
   'listFour': '{a}, {b}, {c} e {d}',
+  'includedPerformance': 'Como o app se saiu: o quanto cada tela se moveu com fluidez, a rapidez com que respondeu, abriu e carregou, e quando travou.',
+  'liveTitle': 'Desempenho agora',
+  'liveShow': 'Ver o desempenho ao vivo',
+  'liveShowHint': 'Uma luz pequena sobre o app: verde, amarela ou vermelha.',
+  'liveHide': 'Ocultar',
+  'liveGood': 'Vai bem',
+  'liveFair': 'Um pouco lento',
+  'livePoor': 'Lento',
+  'liveWaiting': 'Medindo',
+  'liveStalled': 'Travou por {ms} ms',
+  'liveMotion': 'Movimento',
+  'liveMotionValue': '{n}% fluido',
+  'liveTap': 'Resposta ao toque',
+  'liveStall': 'Maior travada',
+  'liveReady': 'Tela pronta em',
+  'liveRequest': 'Requisição mais lenta',
+  'livePhone': 'Celular',
+  'liveCpu': 'CPU {n}%',
+  'liveHot': 'O celular está quente, e isso deixa os apps mais lentos.',
+  'livePowerSave':
+      'A economia de bateria está ativa, e isso deixa os apps mais lentos.',
+  'liveLowMemory': 'O celular está com pouca memória.',
+  'liveDebug': 'É uma compilação de depuração: roda mais devagar que o app que as pessoas instalam.',
 };

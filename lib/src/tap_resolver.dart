@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'design_widgets.dart';
 import 'events.dart' show clip;
 import 'mask.dart';
+import 'masking/mask_routes.dart';
+import 'masking/mask_zones.dart';
 
 const int _maxHintLength = 80;
 
@@ -15,10 +17,11 @@ const int _maxTextDepth = 8;
 /// A hard stop under [_maxTextDepth], counting every layer.
 const int _maxTextLayers = 48;
 
-/// What a tap touched: a short text, and whether it landed inside a
-/// [NabrilaMask] (then there is never a hint, and the tap keeps no
-/// coordinates).
-typedef TapTarget = ({String? hint, bool masked});
+/// What a tap touched: a short text, whether it landed inside a
+/// [NabrilaMask] or on what one shows somewhere else (then there is never a
+/// hint, and the tap keeps no coordinates) and whether it landed on a text field (then the way of the
+/// finger is not kept: it goes over what was typed).
+typedef TapTarget = ({String? hint, bool masked, bool field});
 
 /// Works out what a tap touched, as a short text. Returns null when nothing
 /// useful can be said, and always null inside a [NabrilaMask]. A text field is
@@ -54,7 +57,7 @@ TapTarget resolveTap(
   List<RenderObject> hitPath, {
   bool typeFallback = true,
 }) {
-  if (hitPath.isEmpty) return (hint: null, masked: false);
+  if (hitPath.isEmpty) return (hint: null, masked: false, field: false);
   return describeTap(
     scanTap(root, hitPath),
     hitPath,
@@ -102,7 +105,11 @@ TapScan scanTap(Element root, List<RenderObject> hitPath) {
     // none of them.
     if (pending.isEmpty) return;
     final widget = element.widget;
-    final mask = inMask || widget is NabrilaMask;
+    final mask =
+        inMask ||
+        widget is NabrilaMask ||
+        MaskRoutes.holds(element) ||
+        (widget is CompositedTransformFollower && MaskZones.ties(widget.link));
     final inField =
         field ?? (isTextField(widget) ? fieldLabel(widget) ?? '' : null);
     // Only a RenderObjectElement owns its render object: on any other
@@ -145,11 +152,12 @@ TapTarget describeTap(
   List<RenderObject> hitPath, {
   bool typeFallback = true,
 }) {
-  if (scan.masked) return (hint: null, masked: true);
+  if (scan.masked) return (hint: null, masked: true, field: scan.textField);
   if (scan.textField) {
     return (
       hint: clip(scan.label ?? 'TextField', _maxHintLength),
       masked: false,
+      field: true,
     );
   }
 
@@ -158,12 +166,14 @@ TapTarget describeTap(
     if (element == null) continue;
     final named = _hintFor(element, typeFallback);
     final hint = named.hint;
-    if (hint != null) return (hint: clip(hint, _maxHintLength), masked: false);
+    if (hint != null) {
+      return (hint: clip(hint, _maxHintLength), masked: false, field: false);
+    }
     // Landed on a piece of the framework: the render objects further up
     // would only name some unrelated screen, so the tap keeps its position.
     if (named.internal) break;
   }
-  return (hint: null, masked: false);
+  return (hint: null, masked: false, field: false);
 }
 
 /// Subtrees whose text never names a tap: masked content and what a person
@@ -198,8 +208,15 @@ bool _isProtected(Widget widget) =>
     if (label == null &&
         fallback == null &&
         _isNamedWidget(widget) &&
-        !_isPlumbing(widget)) {
-      fallback = _typeName(widget);
+        !_isPlumbing(widget) &&
+        !_isFrameworkInternal(widget)) {
+      // Nothing with a name of its own between the tap and what holds the
+      // screens: a bare page, or one that was still on its way in.
+      if (widget is Navigator || widget is Overlay) {
+        internal = true;
+      } else if (!_isHelper(widget)) {
+        fallback = _typeName(widget);
+      }
     }
     steps++;
     return label == null &&
@@ -210,13 +227,14 @@ bool _isProtected(Widget widget) =>
   if (label != null || !typeFallback) return (hint: label, internal: false);
   if (actionable != null) return (hint: actionable, internal: false);
   if (internal) return (hint: null, internal: true);
-  return (hint: fallback ?? _typeName(start.widget), internal: false);
+  return (hint: fallback, internal: false);
 }
 
 /// Types of Flutter that sit behind or around the app's screens (the dim
 /// layer of a dialog, the animation of a sheet) and are never what a person
-/// touched: a tap on them keeps only its position. By name, because the same widgets live in the framework and in the
-/// bundled Material and Cupertino packages.
+/// touched: a tap on them keeps only its position. By name, because the same
+/// widgets live in the framework and in the bundled Material and Cupertino
+/// packages.
 const Set<String> _frameworkInternals = {
   'ModalBarrier',
   'AnimatedModalBarrier',
@@ -239,9 +257,16 @@ bool _isBarrier(Widget widget) => switch (_typeName(widget)) {
 bool _isFrameworkInternal(Widget widget) =>
     _frameworkInternals.contains(_typeName(widget));
 
-/// Widgets every button is built from: their names tell nothing.
+/// Widgets every button and every list is built from: their names tell
+/// nothing.
 bool _isPlumbing(Widget widget) =>
     isMaterialPlumbing(widget) ||
+    widget is Scrollable ||
+    widget is ListenableBuilder ||
+    widget is StretchEffect ||
+    widget is StretchingOverscrollIndicator ||
+    widget is GlowingOverscrollIndicator ||
+    widget is RawScrollbar ||
     widget is GestureDetector ||
     widget is RawGestureDetector ||
     widget is Listener ||
@@ -252,6 +277,80 @@ bool _isPlumbing(Widget widget) =>
     widget is Shortcuts ||
     widget is DefaultTextStyle ||
     widget is IconTheme;
+
+/// Widgets that place, move, build or watch what the app wrote. A tap on a
+/// bare spot of theirs is named after the app's own widget around them
+/// (`PlanCard`, not the `Container` in it): that is what leads to the code.
+bool _isHelper(Widget widget) {
+  final name = _typeName(widget);
+  return _helpers.contains(name) || _helperEnding.hasMatch(name);
+}
+
+/// By convention, in Flutter and in the packages apps are written with
+/// (`BlocBuilder`, `Consumer`, `MultiProvider`).
+final RegExp _helperEnding = RegExp(
+  r'(?:Builder|Consumer|Listener|Observer|Provider|Scope|Selector|Transition)$',
+);
+
+const Set<String> _helpers = {
+  'AnimatedAlign',
+  'AnimatedContainer',
+  'AnimatedCrossFade',
+  'AnimatedFractionallySizedBox',
+  'AnimatedPadding',
+  'AnimatedPositioned',
+  'AnimatedPositionedDirectional',
+  'AnimatedRotation',
+  'AnimatedScale',
+  'AnimatedSize',
+  'AnimatedSlide',
+  'AnimatedSwitcher',
+  'AnimatedTheme',
+  'AutofillGroup',
+  'AutomaticKeepAlive',
+  'CallbackShortcuts',
+  'Container',
+  'CupertinoPageScaffold',
+  'CupertinoScrollbar',
+  'CupertinoTabScaffold',
+  'CupertinoTabView',
+  'CupertinoTheme',
+  'CustomScrollView',
+  'DefaultTabController',
+  'Dismissible',
+  'DisplayFeatureSubScreen',
+  'DragTarget',
+  'Draggable',
+  'FocusTraversalGroup',
+  'FocusableActionDetector',
+  'Form',
+  'FormField',
+  'GridView',
+  'Hero',
+  'Ink',
+  'InteractiveViewer',
+  'KeyedSubtree',
+  'ListView',
+  'LongPressDraggable',
+  'NestedScrollView',
+  'PageStorage',
+  'PageView',
+  'PreferredSize',
+  'RefreshIndicator',
+  'ReorderableListView',
+  'SafeArea',
+  'Scaffold',
+  'ScaffoldMessenger',
+  'Scrollbar',
+  'SelectableRegion',
+  'SelectionArea',
+  'SingleChildScrollView',
+  'TabBarView',
+  'TextSelectionGestureDetector',
+  'Theme',
+  'TickerMode',
+  'Visibility',
+};
 
 /// `Foo<Bar>` → `Foo`.
 String _typeName(Widget widget) {

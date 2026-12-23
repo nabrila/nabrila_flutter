@@ -13,6 +13,7 @@ import 'package:nabrila/nabrila.dart';
 import 'package:nabrila/src/events.dart';
 import 'package:nabrila/src/guard.dart';
 import 'package:nabrila/src/runtime.dart';
+import 'package:nabrila/src/watched_call.dart';
 import 'package:nabrila/src/shake.dart';
 
 // T-50: an error of the SDK never reaches the app, and five of them turn the
@@ -32,7 +33,7 @@ class _Faulty extends NabrilaRuntime {
   }
 
   @override
-  void recordTap({
+  RecordedEvent recordTap({
     required double? xNorm,
     required double? yNorm,
     required String? targetHint,
@@ -45,11 +46,13 @@ class _Faulty extends NabrilaRuntime {
     required String action,
     required String? fromRoute,
     required String toRoute,
+    bool painted = false,
   }) => _maybe(
     () => super.recordNavigation(
       action: action,
       fromRoute: fromRoute,
       toRoute: toRoute,
+      painted: painted,
     ),
   );
 
@@ -74,6 +77,7 @@ class _Faulty extends NabrilaRuntime {
     String? reqBody,
     String? resBody,
     int? startedIn,
+    WatchedCall? call,
   }) => _maybe(
     () => super.recordHttp(
       method: method,

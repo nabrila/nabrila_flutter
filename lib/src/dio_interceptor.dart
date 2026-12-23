@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'events.dart' show clip;
 import 'guard.dart';
 import 'network_claims.dart';
 import 'redaction.dart';
@@ -60,7 +61,8 @@ class NabrilaDioInterceptor extends Interceptor {
   }
 
   void _record(RequestOptions options, Response<dynamic>? response) {
-    releaseCall(options.extra.remove(_claimKey));
+    final claim = options.extra.remove(_claimKey);
+    if (claim is CallClaim) releaseCall(claim);
     final runtime = NabrilaRuntime.current;
     final watch = options.extra[_watchKey];
     if (runtime == null || watch is! Stopwatch) return;
@@ -78,6 +80,7 @@ class NabrilaDioInterceptor extends Interceptor {
       resBytes: length,
       captureBodies: captureBodies,
       startedIn: options.extra[_sessionKey] as int?,
+      call: claim is CallClaim ? claim.call : null,
       reqHeaders: options.headers.map((k, v) => MapEntry(k, ['$v'])),
       resHeaders: response?.headers.map,
       reqBody: captureBodies ? _text(options.data, options.contentType) : null,
@@ -100,9 +103,50 @@ class NabrilaDioInterceptor extends Interceptor {
     if (data is! Map && data is! List) return null;
     if (data is List<int>) return null;
     try {
-      return jsonEncode(data);
+      return _encodeHead(data, maxParsedBody);
     } on Object {
       return null;
     }
   }
+}
+
+/// `jsonEncode(data)`, stopping once there is more than the [limit] that
+/// [sanitizeBody] reads: a list of megabytes is not written out to be cut.
+String _encodeHead(Object? data, int limit) {
+  final out = StringBuffer();
+  final parents = Set<Object>.identity();
+  void write(Object? value) {
+    if (value is String) {
+      final cut = value.length > limit ? clip(value, limit) : value;
+      out.write(jsonEncode(cut));
+    } else if (value == null || value is num || value is bool) {
+      out.write(jsonEncode(value));
+    } else if (value is! List && value is! Map) {
+      write((value as dynamic).toJson());
+    } else {
+      if (!parents.add(value)) throw JsonCyclicError(value);
+      if (value is List) {
+        out.write('[');
+        for (var i = 0; i < value.length && out.length <= limit; i++) {
+          if (i > 0) out.write(',');
+          write(value[i]);
+        }
+        out.write(']');
+      } else {
+        out.write('{');
+        var comma = '';
+        for (final entry in (value as Map).entries) {
+          if (out.length > limit) break;
+          out.write('$comma${jsonEncode(entry.key as String)}:');
+          comma = ',';
+          write(entry.value);
+        }
+        out.write('}');
+      }
+      parents.remove(value);
+    }
+  }
+
+  write(data);
+  return out.toString();
 }

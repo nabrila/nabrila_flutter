@@ -74,12 +74,14 @@ void main() {
       return recorder;
     }
 
-    testWidgets('battery saver: half the size, half the rate', (tester) async {
+    testWidgets('battery saver: pictures that can be read, less often', (
+      tester,
+    ) async {
       final fine = GlobalKey();
       final normal = await recorderOn(tester, fine, const Signals());
       // Checked before the capture: the capture's own time may step the
       // scale down on a slow machine (a CI runner), which is not this test.
-      expect(normal.mode.scale, 1.0);
+      expect(normal.mode.scale, 2 / 3);
       await tester.runAsync(
         () => normal.debugCaptureNow(() => fine.currentContext),
       );
@@ -90,15 +92,12 @@ void main() {
         saver,
         const Signals(powerSave: true),
       );
-      expect(slow.mode.scale, 0.5);
-      expect(slow.mode.intervalMs, 2000);
+      expect(slow.mode.scale, 2 / 3);
+      expect(slow.mode.intervalMs, 4000);
       await tester.runAsync(
         () => slow.debugCaptureNow(() => saver.currentContext),
       );
-      expect(
-        slow.frames.single.width,
-        closeTo(normal.frames.single.width * 0.5, 1),
-      );
+      expect(slow.frames.single.width, normal.frames.single.width);
     });
 
     testWidgets('a degraded phone gets no bursts after a tap', (tester) async {
@@ -114,7 +113,7 @@ void main() {
       fine.interaction();
       hot.interaction();
       expect(fine.debugWaitAt(now), burstInterval);
-      expect(hot.debugWaitAt(now), const Duration(seconds: 2));
+      expect(hot.debugWaitAt(now), const Duration(seconds: 4));
       fine.detach();
     });
 

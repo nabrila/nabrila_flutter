@@ -2,6 +2,7 @@ package com.nabrila.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShakeRuleTest {
@@ -70,5 +71,46 @@ class ShakeRuleTest {
     val rule = ShakeRule()
     assertEquals(1, rule.feed(10_000, 10_500) { 20f })
     assertEquals(1, rule.feed(2_000, 2_500) { 20f })
+  }
+
+  @Test
+  fun aShakeIsFoundWhenTheReadingsStartSlowly() {
+    val rule = ShakeRule()
+    for (t in 9_000L..10_000L step 100) assertFalse(rule.isShake(t, 9.8f))
+    // The slow reading that found it, then one every 20 ms.
+    assertFalse(rule.isShake(10_100, 20f))
+    assertEquals(1, rule.feed(10_140, 10_600) { 20f })
+  }
+
+  @Test
+  fun aBumpIsNotAShakeEither_afterSlowReadings() {
+    val rule = ShakeRule()
+    for (t in 9_000L..10_000L step 100) assertFalse(rule.isShake(t, 9.8f))
+    assertFalse(rule.isShake(10_100, 40f))
+    assertEquals(0, rule.feed(10_140, 11_400) { t -> if (t < 10_220) 40f else 9.8f })
+  }
+
+  @Test
+  fun aGapWithoutReadingsIsNotAShake() {
+    val rule = ShakeRule()
+    assertFalse(rule.isShake(10_000, 9.8f))
+    assertFalse(rule.isShake(10_400, 30f))
+    assertFalse(rule.isShake(10_420, 30f))
+    assertFalse(rule.isShake(10_440, 30f))
+  }
+
+  @Test
+  fun itIsStirredForASecondAfterAStrongReading() {
+    val rule = ShakeRule()
+    rule.isShake(10_000, 9.8f)
+    assertFalse(rule.stirred(10_000))
+    rule.isShake(10_100, 14f)
+    rule.isShake(11_100, 9.8f)
+    assertTrue(rule.stirred(11_100))
+    rule.isShake(11_120, 9.8f)
+    assertFalse(rule.stirred(11_120))
+    rule.isShake(11_140, 14f)
+    rule.reset()
+    assertFalse(rule.stirred(11_140))
   }
 }

@@ -8,9 +8,14 @@ class ReplayFrame {
     required this.width,
     required this.height,
     this.format = 'jpeg',
+    this.changedAt,
   });
 
   final DateTime at;
+
+  /// When what the picture shows appeared: the picture comes up to a second
+  /// later. Null when the app never stopped painting, so nobody can tell.
+  final DateTime? changedAt;
   final Uint8List bytes;
   final int width;
   final int height;

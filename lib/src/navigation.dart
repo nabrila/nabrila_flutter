@@ -15,6 +15,13 @@ import 'runtime.dart';
 /// the app: it is not recorded, and going back to it records the screen
 /// that was showing inside it.
 class NabrilaNavigatorObserver extends NavigatorObserver {
+  NabrilaNavigatorObserver({this.painted = false});
+
+  /// Whether a screen is already on view when it hears of it. A navigator
+  /// tells before it shows them; `RouteDiscovery` says it of each one it
+  /// finds.
+  bool painted;
+
   /// The screen that was showing when a route was covered by another one.
   final Expando<String> _covered = Expando('nabrila-covered');
 
@@ -44,7 +51,12 @@ class NabrilaNavigatorObserver extends NavigatorObserver {
   void _record(String action, String? from, String? to) {
     final runtime = NabrilaRuntime.current;
     if (runtime == null || to == null) return;
-    runtime.recordNavigation(action: action, fromRoute: from, toRoute: to);
+    runtime.recordNavigation(
+      action: action,
+      fromRoute: from,
+      toRoute: to,
+      painted: painted,
+    );
   }
 
   // Each callback runs inside the guard: a bug of the SDK never reaches the

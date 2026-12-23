@@ -10,7 +10,10 @@ import com.nabrila.core.EnvelopeSealer
 import com.nabrila.core.EnvelopeTooLargeException
 import com.nabrila.core.JpegEncoder
 import com.nabrila.core.OutboxFiles
+import com.nabrila.core.PhoneClass
+import com.nabrila.core.ProcessUsage
 import com.nabrila.core.ShakeDetector
+import com.nabrila.core.SystemVersion
 import com.nabrila.core.VideoEncoder
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.BinaryMessenger
@@ -127,6 +130,16 @@ class NabrilaPlugin : FlutterPlugin, NabrilaNativeApi {
   // Matched by the remote replay switch, e.g. "samsung sm-a155f".
   override fun deviceModel(): String = "${Build.MANUFACTURER} ${Build.MODEL}".lowercase(Locale.ROOT)
 
+  override fun systemVersion(): String? = SystemVersion.read()
+
+  override suspend fun phoneClass(): NativePhoneClass = withContext(Dispatchers.IO) {
+    when (PhoneClass.read(context)) {
+      PhoneClass.LOW -> NativePhoneClass.LOW
+      PhoneClass.NORMAL -> NativePhoneClass.NORMAL
+      PhoneClass.HIGH -> NativePhoneClass.HIGH
+    }
+  }
+
   // Battery saver, heat, memory and free disk for the replay's governor;
   // read on a background thread, every read best effort.
   override suspend fun signals(): NativeSignals = withContext(Dispatchers.IO) {
@@ -137,6 +150,11 @@ class NabrilaPlugin : FlutterPlugin, NabrilaNativeApi {
       thermal = read.thermal.toLong(),
       freeDiskBytes = read.freeDiskBytes,
     )
+  }
+
+  override suspend fun usage(): NativeUsage = withContext(Dispatchers.IO) {
+    val read = ProcessUsage.read()
+    NativeUsage(cpuMicros = read.cpuMicros, memoryBytes = read.memoryBytes, ageMicros = read.ageMicros)
   }
 
   // A link with the report key: Android 13+ keeps it out of the clipboard

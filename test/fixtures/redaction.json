@@ -369,8 +369,76 @@
       "out": "auth=[REDACTED] done"
     },
     {
-      "in": "Cookie: session_id=abc123; cvc=999; cardPin=\"1234\"; shipping=fast",
-      "out": "Cookie: [REDACTED]; cvc=[REDACTED]; cardPin=\"[REDACTED]\"; shipping=fast"
+      "in": "x-auth: session_id=abc123; cvc=999; cardPin=\"1234\"; shipping=fast",
+      "out": "x-auth: [REDACTED]; cvc=[REDACTED]; cardPin=\"[REDACTED]\"; shipping=fast"
+    },
+    {
+      "in": "{\"tokens\":[\"abc-1\",\"def-2\"],\"user\":\"ana\"}",
+      "out": "{\"tokens\":[REDACTED],\"user\":\"ana\"}"
+    },
+    {
+      "in": "{\"session\":{\"id\":\"abc-1\",\"ends\":\"} ]\"},\"id\":7}",
+      "out": "{\"session\":[REDACTED],\"id\":7}"
+    },
+    {
+      "in": "{tokens: [abc-1, def-2], user: ana, password: hunter2}",
+      "out": "{tokens: [REDACTED], user: ana, password: [REDACTED]}"
+    },
+    {
+      "in": "{ credential: { a: '}x', b: 'hunter2' }, user: 'ana' }",
+      "out": "{ credential: [REDACTED], user: 'ana' }"
+    },
+    {
+      "in": "token: [abc-1] next",
+      "out": "token: [REDACTED] next"
+    },
+    {
+      "in": "{\"tokens\":[\"abc-1\",\"def-2\"",
+      "out": "{\"tokens\":[REDACTED]"
+    },
+    {
+      "in": "{\"msg\":\"login with password=hunter2 ok\"}",
+      "out": "{\"msg\":\"login with password=[REDACTED] ok\"}"
+    },
+    {
+      "in": "GET https://api.test/x?token=abc-1&page=2 failed",
+      "out": "GET https://api.test/x?token=[REDACTED]&page=2 failed"
+    },
+    {
+      "in": "{\"url\":\"https://api.test/x?token=abc-1\"}",
+      "out": "{\"url\":\"https://api.test/x?token=[REDACTED]\"}"
+    },
+    {
+      "in": "{\"body\":\"{\\\"password\\\":\\\"hunter2\\\",\\\"user\\\":\\\"ana\\\"}\"}",
+      "out": "{\"body\":\"{\\\"password\\\":\\\"[REDACTED]\\\",\\\"user\\\":\\\"ana\\\"}\"}"
+    },
+    {
+      "in": "{\"body\":\"{\\\"password\\\":\\\"hun\\\\\\\"ter2\\\\\\\\\\\",\\\"user\\\":\\\"ana\\\"}\"}",
+      "out": "{\"body\":\"{\\\"password\\\":\\\"[REDACTED]\\\",\\\"user\\\":\\\"ana\\\"}\"}"
+    },
+    {
+      "in": "{\"sent\":\"{\\\"body\\\":\\\"{\\\\\\\"password\\\\\\\":\\\\\\\"hunter2\\\\\\\",\\\\\\\"pin\\\\\\\":1234,\\\\\\\"user\\\\\\\":\\\\\\\"ana\\\\\\\"}\\\"}\"}",
+      "out": "{\"sent\":\"{\\\"body\\\":\\\"{\\\\\\\"password\\\\\\\":\\\\\\\"[REDACTED]\\\\\\\",\\\\\\\"pin\\\\\\\":[REDACTED],\\\\\\\"user\\\\\\\":\\\\\\\"ana\\\\\\\"}\\\"}\"}"
+    },
+    {
+      "in": "{\"body\":\"{\\\"credential\\\":{\\\"a\\\":\\\"hunter2\"}",
+      "out": "{\"body\":\"{\\\"credential\\\":[REDACTED]\"}"
+    },
+    {
+      "in": "{\"body\":\"{\\\"password\\\":\\\"hunter2\",\"id\":7}",
+      "out": "{\"body\":\"{\\\"password\\\":\\\"[REDACTED]\\\"\",\"id\":7}"
+    },
+    {
+      "in": "Cookie: theme=dark; sid=abc-1, status: 200",
+      "out": "Cookie: [REDACTED], status: 200"
+    },
+    {
+      "in": "set-cookie: sid=abc-1; Path=/; HttpOnly",
+      "out": "set-cookie: [REDACTED]"
+    },
+    {
+      "in": "cookie=abc-1 status=200",
+      "out": "cookie=[REDACTED] status=200"
     }
   ],
   "name": [

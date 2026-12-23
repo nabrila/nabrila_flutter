@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'annotations.dart';
 import 'capture.dart';
 import 'element_locator.dart';
 import 'flow_style.dart';
+import 'guard.dart';
 import 'l10n.dart';
 import 'manifest.dart';
+import 'performance/light_switch.dart';
 import 'report_details.dart';
 
 /// Step 2: what kind of report, a note if the person wants one, and what is
@@ -28,6 +32,7 @@ class DescribeStep extends StatefulWidget {
     required this.onBack,
     required this.onSend,
     this.pointed,
+    this.light,
   });
 
   final ScreenCapture capture;
@@ -43,6 +48,9 @@ class DescribeStep extends StatefulWidget {
   final VoidCallback onBack;
   final VoidCallback onSend;
   final PointedElement? pointed;
+
+  /// Shows how the app runs, live; null when the SDK does not measure it.
+  final LightSwitch? light;
 
   @override
   State<DescribeStep> createState() => _DescribeStepState();
@@ -190,6 +198,11 @@ class _DescribeStepState extends State<DescribeStep> {
                 ),
                 const SizedBox(height: 12),
                 _SentCard(strings: s, summary: widget.summary),
+                if (widget.light case final light?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: _LightChoice(strings: s, light: light),
+                  ),
               ],
             ),
           ),
@@ -210,6 +223,35 @@ class _DescribeStepState extends State<DescribeStep> {
       ),
     );
   }
+}
+
+/// Turns the light of the performance on or off. It is not part of the
+/// report, so it sits below everything that is.
+class _LightChoice extends StatelessWidget {
+  const _LightChoice({required this.strings, required this.light});
+
+  final NabrilaStrings strings;
+  final LightSwitch light;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: light,
+    builder: (context, on, _) => SwitchListTile(
+      value: on,
+      onChanged: (value) =>
+          unawaited(SdkGuard.runAsync('light', () => light.choose(value))),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      title: Text(
+        strings.liveShow,
+        style: Theme.of(context).textTheme.titleSmall,
+      ),
+      subtitle: Text(
+        strings.liveShowHint,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: FlowColors.textSoft),
+      ),
+    ),
+  );
 }
 
 /// The marked screenshot, small. A tap goes back to the drawing.

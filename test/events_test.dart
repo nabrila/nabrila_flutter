@@ -67,6 +67,26 @@ void main() {
     expect(json[2].containsKey('reqHeaders'), isFalse);
   });
 
+  test('a swipe has a way, and one read back from disk keeps it', () {
+    final at = DateTime(2026);
+    RecordedEvent tap(double? x) =>
+        RecordedEvent.tap(at: at, xNorm: x, yNorm: x, targetHint: null)
+          ..swiped(SwipeWay.of(-30, 12));
+    expect(tap(.5).fields['swipe'], 'left');
+    expect(tap(null).fields.containsKey('swipe'), isFalse);
+    expect([SwipeWay.of(1, 9), SwipeWay.of(9, 1)].map((way) => way.name), [
+      'down',
+      'right',
+    ]);
+    RecordedEvent? stored(Object? swipe) => RecordedEvent.fromStored({
+      'kind': 'tap',
+      'at': at.toIso8601String(),
+      'fields': {'xNorm': .5, 'yNorm': .5, 'swipe': swipe},
+    });
+    expect(stored('up')!.fields['swipe'], 'up');
+    expect(stored('nowhere')!.fields.containsKey('swipe'), isFalse);
+  });
+
   test('the manifest carries the build commit only when it is one', () {
     Map<String, Object?> appOf(String commit) =>
         buildManifest(

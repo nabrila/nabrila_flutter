@@ -313,6 +313,10 @@ Future<({List<Uint8List> blobs, Map<String, Object?> meta})?> _packReplay(
   if (budget <= 0) return null;
   int at(ReplayFrame f) =>
       max(0, f.at.difference(replay.origin).inMilliseconds);
+  int? changed(ReplayFrame f) => switch (f.changedAt) {
+    final since? => max(0, since.difference(replay.origin).inMilliseconds),
+    null => null,
+  };
   var video = await replay.video();
   if (video != null && video.bytes.isEmpty) video = null;
   // Too long for the budget: keep halving to the newest frames.
@@ -336,12 +340,19 @@ Future<({List<Uint8List> blobs, Map<String, Object?> meta})?> _packReplay(
         'bytes': video.bytes.length,
         'width': video.width,
         'height': video.height,
-        // tMs: real time from the report origin; vMs: time in the video.
+        // tMs: real time from the report origin; vMs: time in the video;
+        // cMs: when what the picture shows appeared.
         'frames': [
           for (var i = 0; i < video.frames.length; i++)
-            {'tMs': at(video.frames[i]), 'vMs': video.times[i]},
+            {
+              'tMs': at(video.frames[i]),
+              'vMs': video.times[i],
+              'cMs': ?changed(video.frames[i]),
+            },
         ],
         'cost': ?replay.cost,
+        'motion': ?replay.motion,
+        'pace': ?replay.pace,
       },
     );
   }
@@ -355,6 +366,7 @@ Future<({List<Uint8List> blobs, Map<String, Object?> meta})?> _packReplay(
         for (final f in frames)
           {
             'tMs': at(f),
+            'cMs': ?changed(f),
             'bytes': f.bytes.length,
             'format': f.format,
             'width': f.width,
@@ -362,6 +374,8 @@ Future<({List<Uint8List> blobs, Map<String, Object?> meta})?> _packReplay(
           },
       ],
       'cost': ?replay.cost,
+      'motion': ?replay.motion,
+      'pace': ?replay.pace,
     },
   );
 }

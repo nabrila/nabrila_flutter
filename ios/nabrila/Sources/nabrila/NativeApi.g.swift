@@ -184,6 +184,14 @@ private func nilOrValue<T>(_ value: Any?) -> T? {
 }
 
 
+/// How strong the phone is, as its system tells it. It mirrors `PhoneClass` of
+/// the shared native core.
+enum NativePhoneClass: Int, CaseIterable {
+  case low = 0
+  case normal = 1
+  case high = 2
+}
+
 /// What the phone says about its own state right now (T-52): the replay
 /// slows down or stops when the phone struggles. It mirrors `Signals` of the
 /// shared native core.
@@ -240,11 +248,71 @@ struct NativeSignals: Hashable, CustomStringConvertible {
   }
 }
 
+/// What the app has used of the phone since it started. It mirrors `Usage` of
+/// the shared native core; null is what the system does not say.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct NativeUsage: Hashable, CustomStringConvertible {
+  /// Processor time of the app, all its threads together.
+  var cpuMicros: Int64? = nil
+  /// Memory the system counts against the app.
+  var memoryBytes: Int64? = nil
+  /// How long ago the app's process started; null when iOS started it ahead
+  /// of time, before anybody opened the app.
+  var ageMicros: Int64? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> NativeUsage? {
+    let cpuMicros: Int64? = nilOrValue(pigeonVar_list[0])
+    let memoryBytes: Int64? = nilOrValue(pigeonVar_list[1])
+    let ageMicros: Int64? = nilOrValue(pigeonVar_list[2])
+
+    return NativeUsage(
+      cpuMicros: cpuMicros,
+      memoryBytes: memoryBytes,
+      ageMicros: ageMicros
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      cpuMicros,
+      memoryBytes,
+      ageMicros,
+    ]
+  }
+  static func == (lhs: NativeUsage, rhs: NativeUsage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return NativeApiPigeonInternal.deepEquals(lhs.cpuMicros, rhs.cpuMicros) && NativeApiPigeonInternal.deepEquals(lhs.memoryBytes, rhs.memoryBytes) && NativeApiPigeonInternal.deepEquals(lhs.ageMicros, rhs.ageMicros)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("NativeUsage")
+    NativeApiPigeonInternal.deepHash(value: cpuMicros, hasher: &hasher)
+    NativeApiPigeonInternal.deepHash(value: memoryBytes, hasher: &hasher)
+    NativeApiPigeonInternal.deepHash(value: ageMicros, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "NativeUsage(cpuMicros: \(String(describing: cpuMicros)), memoryBytes: \(String(describing: memoryBytes)), ageMicros: \(String(describing: ageMicros)))"
+  }
+}
+
 private class NativeApiPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
     case 129:
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return NativePhoneClass(rawValue: enumResultAsInt)
+      }
+      return nil
+    case 130:
       return NativeSignals.fromList(self.readValue() as! [Any?])
+    case 131:
+      return NativeUsage.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -253,8 +321,14 @@ private class NativeApiPigeonCodecReader: FlutterStandardReader {
 
 private class NativeApiPigeonCodecWriter: FlutterStandardWriter {
   override func writeValue(_ value: Any) {
-    if let value = value as? NativeSignals {
+    if let value = value as? NativePhoneClass {
       super.writeByte(129)
+      super.writeValue(value.rawValue)
+    } else if let value = value as? NativeSignals {
+      super.writeByte(130)
+      super.writeValue(value.toList())
+    } else if let value = value as? NativeUsage {
+      super.writeByte(131)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -305,9 +379,19 @@ protocol NabrilaNativeApi {
   /// `"manufacturer model"` in lowercase, matched by the remote replay
   /// switch.
   func deviceModel() throws -> String
+  /// The version of the system as its owner knows it, `"Android 16 (API 36)"`.
+  /// Null where Dart already tells it: on Android it only has the name of the
+  /// build.
+  func systemVersion() throws -> String?
+  /// How strong the phone is, read off the UI thread. Never fails: what the
+  /// system does not say counts as a normal phone.
+  func phoneClass() async throws -> NativePhoneClass
   /// Battery saver, heat, memory and free disk, read off the UI thread. Never
   /// fails: what the system does not say counts as fine.
   func signals() async throws -> NativeSignals
+  /// Processor time, memory and age of the app's process, read off the UI
+  /// thread. Never fails.
+  func usage() async throws -> NativeUsage
   /// Copies [text] (a link that carries a report key) so the system hides it
   /// from clipboard previews and other devices. False when it could not.
   func copySensitive(text: String) async throws -> Bool
@@ -455,6 +539,39 @@ class NabrilaNativeApiSetup {
     } else {
       deviceModelChannel.setMessageHandler(nil)
     }
+    /// The version of the system as its owner knows it, `"Android 16 (API 36)"`.
+    /// Null where Dart already tells it: on Android it only has the name of the
+    /// build.
+    let systemVersionChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.nabrila.NabrilaNativeApi.systemVersion\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      systemVersionChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.systemVersion()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      systemVersionChannel.setMessageHandler(nil)
+    }
+    /// How strong the phone is, read off the UI thread. Never fails: what the
+    /// system does not say counts as a normal phone.
+    let phoneClassChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.nabrila.NabrilaNativeApi.phoneClass\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      phoneClassChannel.setMessageHandler { _, reply in
+        Task { @MainActor in
+          do {
+            let result = try await api.phoneClass()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      phoneClassChannel.setMessageHandler(nil)
+    }
     /// Battery saver, heat, memory and free disk, read off the UI thread. Never
     /// fails: what the system does not say counts as fine.
     let signalsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.nabrila.NabrilaNativeApi.signals\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
@@ -471,6 +588,23 @@ class NabrilaNativeApiSetup {
       }
     } else {
       signalsChannel.setMessageHandler(nil)
+    }
+    /// Processor time, memory and age of the app's process, read off the UI
+    /// thread. Never fails.
+    let usageChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.nabrila.NabrilaNativeApi.usage\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      usageChannel.setMessageHandler { _, reply in
+        Task { @MainActor in
+          do {
+            let result = try await api.usage()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      usageChannel.setMessageHandler(nil)
     }
     /// Copies [text] (a link that carries a report key) so the system hides it
     /// from clipboard previews and other devices. False when it could not.

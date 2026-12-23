@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,9 @@ import 'floating_button.dart';
 import 'guard.dart';
 import 'l10n.dart';
 import 'manifest.dart';
+import 'masking/mask_zones.dart';
+import 'native_channel.dart' show nativeApi;
+import 'performance/performance_light.dart';
 import 'replay/replay_recorder.dart';
 import 'report_details.dart';
 import 'report_types.dart';
@@ -66,6 +70,8 @@ class _NabrilaScopeState extends State<NabrilaScope>
     SdkGuard.run('scope.init', () {
       final runtime = _runtime;
       if (runtime == null) return;
+      // Before the first frame: how long the app took to show it counts.
+      runtime.performance?.attach();
       if (runtime.shake) {
         _shake = ShakeTrigger(() {
           if (_capture == null) _openGuarded();
@@ -110,7 +116,14 @@ class _NabrilaScopeState extends State<NabrilaScope>
     runtime.captureNetwork = sdk.network;
     runtime.replay?.attach(() => _boundaryKey.currentContext);
     // The screens, found without a `NavigatorObserver` in the app.
-    _routes = RouteDiscovery(() => _boundaryKey.currentContext)..attach();
+    final routes = _routes = RouteDiscovery(
+      () => _boundaryKey.currentContext,
+      onSwitch: (was, now) => runtime.replay?.motion.routeChanged(was, now),
+      onSwap: () => runtime.replay?.motion.screensSwapped(),
+    );
+    runtime.replay?.motion.tops = () => routes.tops;
+    routes.attach();
+    unawaited(SdkGuard.runAsync('light.restore', runtime.light.restore));
     // Reports saved earlier (no network, app closed mid-send) go out now.
     runtime.delivery.start();
     // The last events before the app went to the background, if it died.
@@ -156,6 +169,7 @@ class _NabrilaScopeState extends State<NabrilaScope>
       _manifest = null;
       _replay = null;
       _runtime?.replay?.detach();
+      _runtime?.performance?.detach();
       _runtime?.delivery.dispose();
       scheduleMicrotask(() {
         if (mounted) setState(() {});
@@ -189,11 +203,104 @@ class _NabrilaScopeState extends State<NabrilaScope>
       NabrilaStrings.forLocale(View.of(context).platformDispatcher.locale);
 
   void _onPointerDown(PointerDownEvent event) =>
-      SdkGuard.run('scope.pointer', () => _recordPointer(event));
+      SdkGuard.run('scope.pointer', () {
+        NabrilaRuntime.current?.performance?.pointerDown(event);
+        _recordPointer(event);
+      });
+
+  void _onPointerMove(PointerMoveEvent event) =>
+      SdkGuard.run('scope.pointerMove', () {
+        _noteSwipe(event);
+        final runtime = NabrilaRuntime.current;
+        if (runtime == null) return;
+        runtime.touches.move(event);
+        final box = _boundaryKey.currentContext?.findRenderObject();
+        if (box is RenderBox && !_private(event.localPosition, box)) {
+          runtime.replay?.motion.touchMove(event, event.localPosition);
+        } else {
+          runtime.touches.reached(event.pointer);
+          runtime.replay?.motion.touchForget(event.pointer);
+        }
+      });
+
+  /// The fingers that are down and have not moved enough to be dragging, with
+  /// the tap each one was noted as.
+  final Map<int, ({Offset from, RecordedEvent tap})> _pressing = {};
+
+  /// A finger that goes this far is dragging something, not tapping it.
+  void _noteSwipe(PointerMoveEvent event) {
+    final press = _pressing[event.pointer];
+    if (press == null) return;
+    final moved = event.position - press.from;
+    if (moved.distance < kTouchSlop) return;
+    _pressing.remove(event.pointer);
+    final box = _boundaryKey.currentContext?.findRenderObject();
+    // On a mask even the way it goes is part of a pattern.
+    if (box is! RenderBox || _private(event.localPosition, box)) return;
+    press.tap.swiped(SwipeWay.of(moved.dx, moved.dy));
+  }
+
+  /// Whether [spot] of the app is on a mask. When nobody can tell, it is.
+  bool _private(Offset spot, RenderBox box) {
+    try {
+      return MaskZones.cover(spot, box);
+    } on Object {
+      return true;
+    }
+  }
 
   /// A tap may switch a tab without changing any route.
   void _onPointerUp(PointerUpEvent event) =>
-      SdkGuard.run('scope.pointerUp', () => _routes?.poke());
+      SdkGuard.run('scope.pointerUp', () {
+        _pressing.remove(event.pointer);
+        final runtime = NabrilaRuntime.current;
+        runtime?.touches.up(event.pointer);
+        runtime?.replay?.motion.touchUp(event);
+        runtime?.performance?.pointerUp(event);
+        _routes?.poke();
+      });
+
+  void _onPointerCancel(PointerCancelEvent event) =>
+      SdkGuard.run('scope.pointerCancel', () {
+        _pressing.remove(event.pointer);
+        final runtime = NabrilaRuntime.current;
+        runtime?.touches.up(event.pointer);
+        runtime?.replay?.motion.touchUp(event);
+        runtime?.performance?.pointerCancel(event);
+      });
+
+  /// Never stops a notification: the app's own listeners get them all.
+  bool _onScroll(ScrollNotification notification) {
+    SdkGuard.run('scope.scroll', () {
+      final runtime = NabrilaRuntime.current;
+      final dragged = switch (notification) {
+        ScrollStartNotification(:final dragDetails) => dragDetails != null,
+        ScrollUpdateNotification(:final dragDetails) => dragDetails != null,
+        _ => false,
+      };
+      if (dragged) runtime?.touches.scrolled();
+      runtime?.replay?.motion.onScroll(notification);
+      runtime?.performance?.onScroll(notification);
+    });
+    return false;
+  }
+
+  /// The app, with the SDK listening to it: the same widgets whether the SDK
+  /// is on or off, so the app never loses its state.
+  Widget _app() => RepaintBoundary(
+    key: _boundaryKey,
+    child: Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _onPointerDown,
+      onPointerMove: _onPointerMove,
+      onPointerUp: _onPointerUp,
+      onPointerCancel: _onPointerCancel,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: widget.child,
+      ),
+    ),
+  );
 
   void _recordPointer(PointerDownEvent event) {
     final runtime = NabrilaRuntime.current;
@@ -209,20 +316,25 @@ class _NabrilaScopeState extends State<NabrilaScope>
         hitRenderObjects(event.viewId, event.position),
       );
     } on Object {
-      target = (hint: null, masked: false);
+      // Nobody knows what is there: it may well be a mask.
+      target = (hint: null, masked: true, field: false);
     }
+    final local = box.globalToLocal(event.position);
+    final masked = target.masked || _private(local, box);
+    runtime.touches.down(event, masked: masked);
     // Inside a mask the tap keeps no position: the spots on a masked PIN
     // pad spell the PIN.
-    if (target.masked) {
+    if (masked) {
       runtime.recordTap(xNorm: null, yNorm: null, targetHint: null);
       return;
     }
-    final local = box.globalToLocal(event.position);
-    runtime.recordTap(
+    if (!target.field) runtime.replay?.motion.touchDown(event, local);
+    final tap = runtime.recordTap(
       xNorm: box.size.width == 0 ? 0 : local.dx / box.size.width,
       yNorm: box.size.height == 0 ? 0 : local.dy / box.size.height,
       targetHint: target.hint,
     );
+    _pressing[event.pointer] = (from: event.position, tap: tap);
   }
 
   Future<void> _open() async {
@@ -245,6 +357,8 @@ class _NabrilaScopeState extends State<NabrilaScope>
         view.devicePixelRatio,
         root: _boundaryKey.currentContext as Element?,
         nativeLabel: _strings.nativeView,
+        hiddenLabel: _strings.hiddenScreen,
+        touches: runtime.touches,
       );
       if (capture == null ||
           !mounted ||
@@ -252,16 +366,13 @@ class _NabrilaScopeState extends State<NabrilaScope>
           !identical(NabrilaRuntime.current, runtime)) {
         return;
       }
-      final app = await _appInfo();
+      final (app, system) = await (_appInfo(), _systemVersion()).wait;
       if (!mounted ||
           SdkGuard.isOff ||
           !identical(NabrilaRuntime.current, runtime)) {
         return;
       }
-      final frozen = EventBuffer();
-      for (final event in runtime.buffer.snapshot()) {
-        frozen.add(event);
-      }
+      final frozen = runtime.freezeEvents();
       final capturedAt = runtime.now();
       final route = runtime.activeRoute;
       final appContext = Map.of(runtime.context);
@@ -273,11 +384,18 @@ class _NabrilaScopeState extends State<NabrilaScope>
       // A phone short of disk sends the report without a video: it never
       // fails for it.
       final replay = recorder?.takeFor(frozen.origin);
+      // Events, frames and measures of a report share one clock.
+      final origin = replay?.origin ?? frozen.origin ?? capturedAt;
+      final performance = SdkGuard.run<Map<String, Object?>?>(
+        'scope.performance',
+        () => runtime.performance?.toJson(origin),
+      );
+      runtime.performance?.pause();
       // The video is built while the person writes the note.
       if (replay != null) unawaited(replay.video());
       final device = DeviceInfo(
         platform: Platform.operatingSystem,
-        osVersion: Platform.operatingSystemVersion,
+        osVersion: system,
         logicalWidth: capture.logicalSize.width,
         logicalHeight: capture.logicalSize.height,
         pixelRatio: view.devicePixelRatio,
@@ -294,6 +412,7 @@ class _NabrilaScopeState extends State<NabrilaScope>
               ? null
               : frames.last.at.difference(frames.first.at).inSeconds,
           contextKeys: appContext.keys,
+          performance: performance != null,
         );
         _manifest = (input) => buildManifest(
           capturedAt: capturedAt,
@@ -305,6 +424,8 @@ class _NabrilaScopeState extends State<NabrilaScope>
           activeRoute: route,
           device: device,
           events: frozen,
+          origin: origin,
+          performance: performance,
         );
       });
       handedOff = true;
@@ -312,8 +433,18 @@ class _NabrilaScopeState extends State<NabrilaScope>
       if (!handedOff) {
         capture?.dispose();
         pausedRecorder?.resume();
+        runtime.performance?.resume();
       }
       _busy = false;
+    }
+  }
+
+  /// On Android Dart only has the name of the build, which nobody knows.
+  Future<String> _systemVersion() async {
+    try {
+      return await nativeApi.systemVersion() ?? Platform.operatingSystemVersion;
+    } on Object {
+      return Platform.operatingSystemVersion;
     }
   }
 
@@ -338,13 +469,20 @@ class _NabrilaScopeState extends State<NabrilaScope>
 
   void _close() {
     _capture?.dispose();
-    SdkGuard.run('scope.close', () => NabrilaRuntime.current?.replay?.resume());
+    SdkGuard.run('scope.close', () {
+      final runtime = NabrilaRuntime.current;
+      runtime?.replay?.resume();
+      runtime?.performance?.resume();
+    });
     setState(() {
       _capture = null;
       _manifest = null;
       _replay = null;
     });
   }
+
+  void _lightTo(NabrilaRuntime runtime, bool on) =>
+      unawaited(SdkGuard.runAsync('light', () => runtime.light.choose(on)));
 
   /// The widget at [spot] of the screenshot, found in the live app that
   /// sits right below the capture flow.
@@ -391,6 +529,7 @@ class _NabrilaScopeState extends State<NabrilaScope>
       _routes?.detach();
       _capture?.dispose();
       _runtime?.replay?.detach();
+      _runtime?.performance?.detach();
       _runtime?.delivery.dispose();
     }, evenIfOff: true);
     super.dispose();
@@ -407,20 +546,7 @@ class _NabrilaScopeState extends State<NabrilaScope>
   /// places (so the app keeps its state) with no button and no flow.
   Widget _inert() => Directionality(
     textDirection: TextDirection.ltr,
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        RepaintBoundary(
-          key: _boundaryKey,
-          child: Listener(
-            behavior: HitTestBehavior.translucent,
-            onPointerDown: _onPointerDown,
-            onPointerUp: _onPointerUp,
-            child: widget.child,
-          ),
-        ),
-      ],
-    ),
+    child: Stack(fit: StackFit.expand, children: [_app()]),
   );
 
   Widget _buildScope(BuildContext context) {
@@ -433,15 +559,19 @@ class _NabrilaScopeState extends State<NabrilaScope>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          RepaintBoundary(
-            key: _boundaryKey,
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _onPointerDown,
-              onPointerUp: _onPointerUp,
-              child: widget.child,
-            ),
-          ),
+          _app(),
+          if (capture == null)
+            if (runtime.performance case final meter?)
+              ValueListenableBuilder<bool>(
+                valueListenable: runtime.light,
+                builder: (context, on, _) => on
+                    ? PerformanceLight(
+                        meter: meter,
+                        strings: _strings,
+                        onHide: () => _lightTo(runtime, false),
+                      )
+                    : const SizedBox.shrink(),
+              ),
           if (capture == null)
             FloatingReportButton(
               label: _strings.floatingButton,

@@ -3,8 +3,8 @@ import 'package:flutter/foundation.dart';
 /// How the replay records the moments before a report.
 ///
 /// Every value has a default that was measured on a long shopping flow
-/// (iOS simulator and Android emulator): no stutter, about 34 KB per frame
-/// in memory and a video of a few hundred KB in the report.
+/// (iOS simulator and Android emulator): no stutter, about 48 KB per frame
+/// in memory at full size and a video of a few hundred KB in the report.
 ///
 /// ```dart
 /// Nabrila.run(
@@ -20,8 +20,8 @@ class NabrilaReplay {
     this.enabled = true,
     this.frameInterval = const Duration(seconds: 1),
     this.maxFrames = 120,
-    this.maxMemoryBytes = 4000000,
-    this.maxSide = 960,
+    this.maxMemoryBytes = 6000000,
+    this.maxSide = 1440,
     this.imageQuality = 45,
     this.videoQuality = 0.5,
     this.maskAllText = false,
@@ -46,20 +46,24 @@ class NabrilaReplay {
   /// movement and more of normal use.
   final int maxFrames;
 
-  /// Memory the kept frames may use, in bytes.
+  /// Memory the kept frames may use, in bytes. Only a phone that keeps up
+  /// with the full size gets near it: one that records smaller frames keeps
+  /// the same number of them in less.
   final int maxMemoryBytes;
 
-  /// Longest side of a frame, in pixels. Frames are never above 1x density.
+  /// Longest side of a frame, in pixels. Frames are never above 1.5x density,
+  /// and a phone that struggles records smaller ones on its own.
   final double maxSide;
 
-  /// JPEG quality of each frame in memory, 10 to 100. It barely changes the
-  /// video sent (the video encoder sets that), only the memory used: 45
-  /// takes 20% less than 60 with the same legible text.
+  /// JPEG quality of each frame in memory, 10 to 100. The video of the report
+  /// is made from these frames, so what they lose it loses too: from 45 to 30
+  /// a frame weighs a quarter less, and the video gives back half of what it
+  /// gains from its density.
   final int imageQuality;
 
-  /// Quality of the video sent with the report, above 0 up to 1. Used where
-  /// the phone's encoder supports a constant quality; elsewhere a fixed
-  /// bitrate applies.
+  /// Quality of the video sent with the report, above 0 up to 1. More makes a
+  /// heavier report: 0.6 weighs about half as much again as 0.5. An Android
+  /// phone whose encoder only takes a bitrate does not follow it.
   final double videoQuality;
 
   /// Covers every text, not only text fields and `NabrilaMask`.

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import 'annotations.dart';
 import 'masking/mask_shape.dart';
+import 'masking/mask_touches.dart';
 import 'native_views.dart';
 import 'replay/replay_masks.dart';
 
@@ -34,16 +35,23 @@ class ScreenCapture {
 /// Freezes [boundary] with `RepaintBoundary.toImage`. The text and images
 /// of every `NabrilaMask` and the value of every text field under [root] are
 /// covered by opaque shapes drawn over the picture, the same ones the replay
-/// uses. Null when a page transition under [root] still shows an old picture
-/// after about half a second: the masks may not be in it. The picture is
-/// at most [maxImageSide] px on its longest side; if the PNG is over 1.5 MB it
-/// is captured again with a lower `pixelRatio`. Native views under [root]
-/// are marked with [nativeLabel] (see [paintNativePlaceholders]).
+/// uses. The picture is at most [maxImageSide] px on its longest side; if the
+/// PNG is over 1.5 MB it is captured again with a lower `pixelRatio`. Native
+/// views under [root] are marked with [nativeLabel] (see
+/// [paintNativePlaceholders]). While one of the [touches] may have lit
+/// something in a mask, every mask is covered whole.
+///
+/// When something private is still out of its place after about half a second
+/// (a page that shows an old picture, a finger that carries it, the menu of a
+/// masked control) no shape would cover it: the whole screen goes hidden, with
+/// [hiddenLabel] on it. Whoever shook the phone still gets their report.
 Future<ScreenCapture?> captureBoundary(
   RenderRepaintBoundary boundary,
   double devicePixelRatio, {
   Element? root,
   String? nativeLabel,
+  String? hiddenLabel,
+  MaskTouches? touches,
 }) async {
   final logical = boundary.size;
   if (logical.isEmpty) return null;
@@ -55,26 +63,25 @@ Future<ScreenCapture?> captureBoundary(
   {
     SchedulerBinding.instance.scheduleFrame();
     await SchedulerBinding.instance.endOfFrame;
-    // A page transition can show an old picture of the screen that is not
-    // where the masks were measured: wait for it to end, or give up.
-    if (root != null && !await _settled(root, boundary)) return null;
     while (true) {
-      // A transition may have started since the last frame; its old picture
-      // would carry no masks (CL-04).
-      if (root != null && !await _settled(root, boundary)) return null;
+      // A page transition can show an old picture of the screen that is not
+      // where the masks were measured (CL-04): wait for it to end.
+      if (root != null && !await _settled(root, boundary, touches)) {
+        return _hidden(logical, ratio, hiddenLabel);
+      }
       // Shapes and native view rects are measured together in the same frame
       // as `toImage`, with no `await` between, or they would not match.
       var fields = const <MaskShape>[];
       var native = const <Rect>[];
       try {
         if (root != null) {
-          final scan = scanMasks(root, boundary);
+          final scan = scanMasks(root, boundary, touches: touches);
           fields = scan.shapes;
           native = scan.native;
         }
       } on Object {
         // A field that cannot be placed would be exported in the clear.
-        return null;
+        return _hidden(logical, ratio, hiddenLabel);
       }
       var image = await boundary.toImage(pixelRatio: ratio);
       if (native.isNotEmpty || fields.isNotEmpty) {
@@ -99,16 +106,54 @@ Future<ScreenCapture?> captureBoundary(
   }
 }
 
+/// A picture of the size it would have had, with nothing of the app in it.
+Future<ScreenCapture?> _hidden(
+  Size logical,
+  double ratio,
+  String? label,
+) async {
+  final size = Size(
+    (logical.width * ratio).ceilToDouble(),
+    (logical.height * ratio).ceilToDouble(),
+  );
+  final recorder = ui.PictureRecorder();
+  paintHidden(Canvas(recorder), size, ratio, label: label);
+  final picture = recorder.endRecording();
+  final ui.Image image;
+  try {
+    image = await picture.toImage(size.width.toInt(), size.height.toInt());
+  } finally {
+    picture.dispose();
+  }
+  final png = await encodePng(image);
+  if (png == null) {
+    image.dispose();
+    return null;
+  }
+  return ScreenCapture(
+    image: image,
+    png: png,
+    logicalSize: logical,
+    pixelRatio: ratio,
+  );
+}
+
 /// Frames to wait for a snapshot transition to end (about half a second).
 const int _maxSettleFrames = 30;
 
-/// Whether no `SnapshotWidget` shows an old picture under [root], waiting
-/// up to [_maxSettleFrames] frames for it.
-Future<bool> _settled(Element root, RenderBox boundary) async {
+/// Whether everything private under [root] is where its box says, waiting up
+/// to [_maxSettleFrames] frames for it (see [MaskScan.frozen]).
+Future<bool> _settled(
+  Element root,
+  RenderBox boundary,
+  MaskTouches? touches,
+) async {
   for (var frame = 0; ; frame++) {
     bool frozen;
     try {
-      frozen = scanMasks(root, boundary).frozen;
+      frozen =
+          (touches?.carries ?? false) ||
+          scanMasks(root, boundary, touches: touches).frozen;
     } on Object {
       frozen = true;
     }

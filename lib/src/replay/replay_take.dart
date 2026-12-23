@@ -12,6 +12,8 @@ class ReplayTake {
     required this.origin,
     this.quality = 0.5,
     this.cost,
+    this.motion,
+    this.pace,
     this._codec = const ReplayCodec(),
   });
 
@@ -21,6 +23,12 @@ class ReplayTake {
   /// What recording cost the phone ([ReplayStats.toJson]), sent with the
   /// report so the team sees it.
   final Map<String, Object?>? cost;
+
+  /// How the app moved between the frames (`ReplayMotion.toJson`).
+  final Map<String, Object?>? motion;
+
+  /// When something held the replay back, and why (`PaceLog.toJson`).
+  final List<Map<String, Object?>>? pace;
 
   /// Video quality, above 0 up to 1.
   final double quality;
@@ -67,6 +75,7 @@ class ReplayTake {
             times,
             size.width,
             size.height,
+            bitrate: videoBitrate(times),
             quality: quality,
           )
           .timeout(videoTimeout, onTimeout: () => null);
@@ -144,6 +153,24 @@ List<int> videoTimes(List<ReplayFrame> frames) {
     times.add(t);
   }
   return times;
+}
+
+/// What each picture may weigh in the video of an Android phone that only
+/// takes a bitrate, and the least that bitrate goes down to. On iOS the native
+/// side works out what each picture needs.
+const int videoPictureBytes = 6000;
+const int minVideoBitrate = 40000;
+
+/// Bits per second for a video with a picture at each of [times]. A bitrate
+/// spends by the second, so a burst would share what one picture needs.
+int videoBitrate(List<int> times) {
+  if (times.isEmpty) return minVideoBitrate;
+  // The last picture stays for one more second.
+  final ms = times.last + 1000;
+  return math.max(
+    minVideoBitrate,
+    videoPictureBytes * 8 * times.length * 1000 ~/ ms,
+  );
 }
 
 /// The newest [frames] whose bytes fit in [budget], oldest first.

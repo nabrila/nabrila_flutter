@@ -254,6 +254,11 @@ void main() {
     final recorder = ReplayRecorder();
 
     await tester.runAsync(() async {
+      // The first pictures find out the size this machine keeps up with.
+      for (var i = 0; i < 4; i++) {
+        await recorder.debugCaptureNow(() => boundary.currentContext);
+      }
+      recorder.clear();
       await recorder.debugCaptureNow(() => boundary.currentContext);
       // The same screen again is dropped: it would only repeat a picture.
       await recorder.debugCaptureNow(() => boundary.currentContext);
@@ -376,6 +381,31 @@ void main() {
     ]);
   });
 
+  test('a burst of pictures gets the bits each one needs', () async {
+    expect(videoBitrate([0, 1000, 2000, 3000]), 48000);
+    // Sparse ones never go under the least.
+    expect(videoBitrate([0, 1500, 3000]), minVideoBitrate);
+    expect(videoBitrate(const []), minVideoBitrate);
+
+    final codec = _FakeCodec();
+    final at = DateTime.utc(2026);
+    await ReplayTake(
+      origin: at,
+      codec: codec,
+      frames: [
+        for (var i = 0; i < 5; i++)
+          ReplayFrame(
+            at: at.add(Duration(milliseconds: i * 200)),
+            bytes: Uint8List(9),
+            width: 400,
+            height: 800,
+          ),
+      ],
+    ).video();
+    // Five pictures of 6000 bytes in 1.8 s.
+    expect(codec.bitrate, 133333);
+  });
+
   test('a video heavier than its frames is replaced by the frames', () async {
     final origin = DateTime.utc(2026, 11, 26, 14);
     final frames = [
@@ -492,6 +522,7 @@ class _FakeCodec extends ReplayCodec {
   List<int>? times;
   int? width;
   int? height;
+  int? bitrate;
 
   @override
   Future<Uint8List?> video(
@@ -505,6 +536,7 @@ class _FakeCodec extends ReplayCodec {
     this.times = times;
     this.width = width;
     this.height = height;
+    this.bitrate = bitrate;
     final size = bytesPerFrame;
     return size == null
         ? Uint8List.fromList([9, 9, 9])

@@ -25,6 +25,9 @@ abstract final class FlowTokens {
   static const chromeDivider = Color(0x33FFFFFF);
   static const floatingSurface = Color(0xFF111827);
   static const floatingIcon = Color(0xFFFFFFFF);
+  static const levelGood = Color(0xFF4ADE80);
+  static const levelFair = Color(0xFFFACC15);
+  static const levelPoor = Color(0xFFFB7185);
   static const annotationStroke = Color(0xFFE5484D);
   static const annotationHalo = Color(0xFFFFFFFF);
   static const annotationBlock = Color(0xFF000000);

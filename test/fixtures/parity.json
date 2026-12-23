@@ -1,14 +1,50 @@
 {
   "clip": [
-    { "in": "hello", "max": 10, "out": "hello" },
-    { "in": "hello", "max": 5, "out": "hello" },
-    { "in": "hello", "max": 3, "out": "hel" },
-    { "in": "hello", "max": 0, "out": "" },
-    { "in": "hello", "max": -1, "out": "" },
-    { "in": "a😀b", "max": 2, "out": "a" },
-    { "in": "a😀b", "max": 3, "out": "a😀" },
-    { "in": "😀", "max": 1, "out": "" },
-    { "in": "😀", "max": 2, "out": "😀" }
+    {
+      "in": "hello",
+      "max": 10,
+      "out": "hello"
+    },
+    {
+      "in": "hello",
+      "max": 5,
+      "out": "hello"
+    },
+    {
+      "in": "hello",
+      "max": 3,
+      "out": "hel"
+    },
+    {
+      "in": "hello",
+      "max": 0,
+      "out": ""
+    },
+    {
+      "in": "hello",
+      "max": -1,
+      "out": ""
+    },
+    {
+      "in": "a😀b",
+      "max": 2,
+      "out": "a"
+    },
+    {
+      "in": "a😀b",
+      "max": 3,
+      "out": "a😀"
+    },
+    {
+      "in": "😀",
+      "max": 1,
+      "out": ""
+    },
+    {
+      "in": "😀",
+      "max": 2,
+      "out": "😀"
+    }
   ],
   "uploadFailures": {
     "now": "2026-11-26T12:00:00.000Z",
@@ -37,7 +73,9 @@
         "name": "403 suspended is permanent",
         "status": 403,
         "body": "{\"error\":\"suspended\"}",
-        "headers": { "retry-after": "60" },
+        "headers": {
+          "retry-after": "60"
+        },
         "failure": "suspended",
         "permanent": true,
         "waitsForPlan": false,
@@ -107,7 +145,9 @@
         "name": "429 quota with huge 30-digit Retry-After clamps to 32 days",
         "status": 429,
         "body": "{\"error\":\"quota\"}",
-        "headers": { "retry-after": "999999999999999999999999999999" },
+        "headers": {
+          "retry-after": "999999999999999999999999999999"
+        },
         "failure": "quota",
         "permanent": false,
         "waitsForPlan": true,
@@ -147,7 +187,9 @@
         "name": "429 rate_limited with negative Retry-After gives null",
         "status": 429,
         "body": "{\"error\":\"rate_limited\"}",
-        "headers": { "retry-after": "-10" },
+        "headers": {
+          "retry-after": "-10"
+        },
         "failure": "rateLimited",
         "permanent": false,
         "waitsForPlan": false,
@@ -167,7 +209,9 @@
         "name": "503 with HTTP-date Retry-After falls back to 30s",
         "status": 503,
         "body": "",
-        "headers": { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" },
+        "headers": {
+          "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"
+        },
         "failure": "server",
         "permanent": false,
         "waitsForPlan": false,
@@ -227,7 +271,9 @@
         "name": "429 with mixed-case Retry-After header honors delay",
         "status": 429,
         "body": "{\"error\":\"rate_limited\"}",
-        "headers": { "Retry-After": "120" },
+        "headers": {
+          "Retry-After": "120"
+        },
         "failure": "rateLimited",
         "permanent": false,
         "waitsForPlan": false,
@@ -236,20 +282,73 @@
     ]
   },
   "tapNormalization": [
-    { "xNorm": 0.25, "yNorm": 0.75, "expectX": 0.25, "expectY": 0.75 },
-    { "xNorm": -0.2, "yNorm": 1.5, "expectX": 0.0, "expectY": 1.0 },
-    { "xNorm": 0.5, "yNorm": null, "expectX": null, "expectY": null },
-    { "xNorm": null, "yNorm": 0.5, "expectX": null, "expectY": null },
-    { "xNorm": null, "yNorm": null, "expectX": null, "expectY": null }
+    {
+      "xNorm": 0.25,
+      "yNorm": 0.75,
+      "expectX": 0.25,
+      "expectY": 0.75
+    },
+    {
+      "xNorm": -0.2,
+      "yNorm": 1.5,
+      "expectX": 0.0,
+      "expectY": 1.0
+    },
+    {
+      "xNorm": 0.5,
+      "yNorm": null,
+      "expectX": null,
+      "expectY": null
+    },
+    {
+      "xNorm": null,
+      "yNorm": 0.5,
+      "expectX": null,
+      "expectY": null
+    },
+    {
+      "xNorm": null,
+      "yNorm": null,
+      "expectX": null,
+      "expectY": null
+    }
   ],
   "matchesDevice": [
-    { "pattern": "samsung sm-a155f", "model": "samsung sm-a155f", "out": true },
-    { "pattern": "SAMSUNG *A155*", "model": "samsung sm-a155f", "out": true },
-    { "pattern": "moto g(50)+[v2]", "model": "moto g(50)+[v2]", "out": true },
-    { "pattern": "moto g(50)+[v2]", "model": "moto g50+[v2]", "out": false },
-    { "pattern": "*", "model": "", "out": true },
-    { "pattern": "", "model": "", "out": true },
-    { "pattern": "", "model": "pixel 8", "out": false },
+    {
+      "pattern": "samsung sm-a155f",
+      "model": "samsung sm-a155f",
+      "out": true
+    },
+    {
+      "pattern": "SAMSUNG *A155*",
+      "model": "samsung sm-a155f",
+      "out": true
+    },
+    {
+      "pattern": "moto g(50)+[v2]",
+      "model": "moto g(50)+[v2]",
+      "out": true
+    },
+    {
+      "pattern": "moto g(50)+[v2]",
+      "model": "moto g50+[v2]",
+      "out": false
+    },
+    {
+      "pattern": "*",
+      "model": "",
+      "out": true
+    },
+    {
+      "pattern": "",
+      "model": "",
+      "out": true
+    },
+    {
+      "pattern": "",
+      "model": "pixel 8",
+      "out": false
+    },
     {
       "pattern": "a******************************z",
       "model": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -258,53 +357,937 @@
   ],
   "replayGovernor": [
     {
-      "name": "nominal phone at full size",
+      "name": "a strong phone begins at the full size",
       "baseIntervalMs": 1000,
+      "phone": "high",
       "captures": [],
       "signals": {
         "lowMemory": false,
         "powerSave": false,
         "thermal": 0,
-        "freeDiskBytes": 500000000
+        "freeDiskBytes": null
       },
-      "expect": { "scale": 1.0, "intervalMs": 1000, "paused": false, "videoAllowed": true }
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": null
+      }
+    },
+    {
+      "name": "a normal phone begins one step below",
+      "baseIntervalMs": 1000,
+      "phone": "normal",
+      "captures": [],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": null
+      }
+    },
+    {
+      "name": "a weak phone begins two steps below",
+      "baseIntervalMs": 1000,
+      "phone": "low",
+      "captures": [],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 2000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": null
+      }
     },
     {
       "name": "negative captures are ignored",
       "baseIntervalMs": 1000,
-      "captures": [-500, 10],
-      "signals": { "lowMemory": false, "powerSave": false, "thermal": 0, "freeDiskBytes": null },
-      "expect": { "scale": 1.0, "intervalMs": 1000, "paused": false, "videoAllowed": true }
+      "phone": "high",
+      "captures": [
+        {
+          "times": 1,
+          "ms": -500
+        },
+        {
+          "times": 1,
+          "ms": 10
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 0,
+          "patience": 2
+        }
+      }
     },
     {
-      "name": "one slow capture steps to 0.75, second to 0.5 and 2x interval",
+      "name": "a slow first capture is not a slow phone",
       "baseIntervalMs": 1000,
-      "captures": [50, 50],
-      "signals": { "lowMemory": false, "powerSave": false, "thermal": 0, "freeDiskBytes": null },
-      "expect": { "scale": 0.5, "intervalMs": 2000, "paused": false, "videoAllowed": true }
+      "phone": "high",
+      "captures": [
+        {
+          "times": 1,
+          "ms": 150
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 0,
+          "patience": 2
+        }
+      }
     },
     {
-      "name": "powerSave forces step 2",
+      "name": "one very slow capture among fast ones takes no step",
       "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [
+        {
+          "times": 4,
+          "ms": 9
+        },
+        {
+          "times": 1,
+          "ms": 400
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 0,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "nor do two among five",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [
+        {
+          "times": 3,
+          "ms": 9
+        },
+        {
+          "times": 1,
+          "ms": 200
+        },
+        {
+          "times": 1,
+          "ms": 9
+        },
+        {
+          "times": 1,
+          "ms": 200
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 0,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "three among five take one step",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [
+        {
+          "times": 3,
+          "ms": 9
+        },
+        {
+          "times": 1,
+          "ms": 200
+        },
+        {
+          "times": 1,
+          "ms": 9
+        },
+        {
+          "times": 2,
+          "ms": 200
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "slow",
+        "tookMs": 200,
+        "pace": {
+          "step": 1,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "a step needs captures of its own",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [
+        {
+          "times": 3,
+          "ms": 200
+        },
+        {
+          "times": 1,
+          "ms": 200
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 2000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "slow",
+        "tookMs": 200,
+        "pace": {
+          "step": 2,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "fast captures undo a step",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [
+        {
+          "times": 3,
+          "ms": 200
+        },
+        {
+          "times": 2,
+          "ms": 9
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 0,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "a larger picture needs twice the room",
+      "baseIntervalMs": 1000,
+      "phone": "normal",
+      "captures": [
+        {
+          "times": 20,
+          "ms": 21
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 1,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "the same picture more often needs less",
+      "baseIntervalMs": 1000,
+      "phone": "low",
+      "captures": [
+        {
+          "times": 2,
+          "ms": 29
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 1,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "a slow phone records every two seconds",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [
+        {
+          "times": 40,
+          "ms": 60
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 2000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "slow",
+        "tookMs": 60,
+        "pace": {
+          "step": 2,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "a slower one, every four",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [
+        {
+          "times": 40,
+          "ms": 85
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 4000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "slow",
+        "tookMs": 85,
+        "pace": {
+          "step": 3,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "a phone waiting for its turn never goes below 1x",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [
+        {
+          "times": 1,
+          "ms": 107
+        },
+        {
+          "times": 1,
+          "ms": 60
+        },
+        {
+          "times": 1,
+          "ms": 137
+        },
+        {
+          "times": 1,
+          "ms": 89
+        },
+        {
+          "times": 1,
+          "ms": 114
+        },
+        {
+          "times": 1,
+          "ms": 49
+        },
+        {
+          "times": 1,
+          "ms": 85
+        },
+        {
+          "times": 1,
+          "ms": 97
+        },
+        {
+          "times": 1,
+          "ms": 81
+        },
+        {
+          "times": 1,
+          "ms": 109
+        },
+        {
+          "times": 1,
+          "ms": 50
+        },
+        {
+          "times": 1,
+          "ms": 90
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 4000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "slow",
+        "tookMs": 85,
+        "pace": {
+          "step": 3,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "a slow phone climbs back when it is fast again",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [
+        {
+          "times": 20,
+          "ms": 85
+        },
+        {
+          "times": 20,
+          "ms": 5
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 0,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "fast captures reach the full size on a weak phone",
+      "baseIntervalMs": 1000,
+      "phone": "low",
+      "captures": [
+        {
+          "times": 6,
+          "ms": 9
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 0,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "a size the phone cannot hold is tried less and less",
+      "baseIntervalMs": 1000,
+      "phone": "normal",
+      "captures": [
+        {
+          "times": 100,
+          "ms": 12,
+          "fullMs": 60
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 1,
+          "patience": 32
+        }
+      }
+    },
+    {
+      "name": "a size that holds forgets the doubts",
+      "baseIntervalMs": 1000,
+      "phone": "normal",
+      "captures": [
+        {
+          "times": 60,
+          "ms": 12,
+          "fullMs": 60
+        },
+        {
+          "times": 60,
+          "ms": 12
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 0,
+          "patience": 2
+        }
+      }
+    },
+    {
+      "name": "the next run begins where the last one was",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "last": {
+        "step": 2,
+        "patience": 32
+      },
+      "captures": [
+        {
+          "times": 1,
+          "ms": 25
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 2000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "slow",
+        "tookMs": null,
+        "pace": {
+          "step": 2,
+          "patience": 4
+        }
+      }
+    },
+    {
+      "name": "and says what a capture takes once there are two",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "last": {
+        "step": 2,
+        "patience": 32
+      },
+      "captures": [
+        {
+          "times": 1,
+          "ms": 70
+        },
+        {
+          "times": 1,
+          "ms": 64
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 2000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "slow",
+        "tookMs": 64,
+        "pace": {
+          "step": 2,
+          "patience": 4
+        }
+      }
+    },
+    {
+      "name": "a bad day is not for ever",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "last": {
+        "step": 3,
+        "patience": 32
+      },
+      "captures": [
+        {
+          "times": 12,
+          "ms": 9
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": {
+          "step": 0,
+          "patience": 4
+        }
+      }
+    },
+    {
+      "name": "a broken memory still begins somewhere",
+      "baseIntervalMs": 1000,
+      "phone": "normal",
+      "last": {
+        "step": 9,
+        "patience": 900
+      },
       "captures": [],
-      "signals": { "lowMemory": false, "powerSave": true, "thermal": 0, "freeDiskBytes": null },
-      "expect": { "scale": 0.5, "intervalMs": 2000, "paused": false, "videoAllowed": true }
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 4000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "slow",
+        "tookMs": null,
+        "pace": null
+      }
     },
     {
-      "name": "thermal 3 pauses and low disk disables video",
+      "name": "captures under stress teach nothing",
       "baseIntervalMs": 1000,
+      "phone": "normal",
+      "captures": [
+        {
+          "times": 5,
+          "ms": 200
+        }
+      ],
+      "during": {
+        "lowMemory": false,
+        "powerSave": true,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": null
+      }
+    },
+    {
+      "name": "battery saver takes the lowest rate",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": true,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 4000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "battery",
+        "tookMs": null,
+        "pace": null
+      }
+    },
+    {
+      "name": "a hot phone does too",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 2,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 4000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "heat",
+        "tookMs": null,
+        "pace": null
+      }
+    },
+    {
+      "name": "a warm one does not",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 1,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": null
+      }
+    },
+    {
+      "name": "critical heat pauses",
+      "baseIntervalMs": 1000,
+      "phone": "high",
       "captures": [],
       "signals": {
         "lowMemory": false,
         "powerSave": false,
         "thermal": 3,
-        "freeDiskBytes": 100000000
+        "freeDiskBytes": null
       },
-      "expect": { "scale": 0.5, "intervalMs": 2000, "paused": true, "videoAllowed": false }
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 4000,
+        "paused": true,
+        "videoAllowed": true,
+        "why": "heat",
+        "tookMs": null,
+        "pace": null
+      }
     },
     {
-      "name": "exact 200 MiB free disk allows video",
+      "name": "low memory pauses, and it is the reason that counts",
       "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [],
+      "signals": {
+        "lowMemory": true,
+        "powerSave": true,
+        "thermal": 3,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 4000,
+        "paused": true,
+        "videoAllowed": true,
+        "why": "memory",
+        "tookMs": null,
+        "pace": null
+      }
+    },
+    {
+      "name": "heat counts before battery saver",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": true,
+        "thermal": 2,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 4000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "heat",
+        "tookMs": null,
+        "pace": null
+      }
+    },
+    {
+      "name": "little free disk drops the video only",
+      "baseIntervalMs": 1000,
+      "phone": "high",
+      "captures": [],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": 209715199
+      },
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": false,
+        "why": null,
+        "tookMs": null,
+        "pace": null
+      }
+    },
+    {
+      "name": "enough free disk keeps it",
+      "baseIntervalMs": 1000,
+      "phone": "high",
       "captures": [],
       "signals": {
         "lowMemory": false,
@@ -312,44 +1295,357 @@
         "thermal": 0,
         "freeDiskBytes": 209715200
       },
-      "expect": { "scale": 1.0, "intervalMs": 1000, "paused": false, "videoAllowed": true }
+      "expect": {
+        "scale": 1.0,
+        "intervalMs": 1000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": null,
+        "tookMs": null,
+        "pace": null
+      }
+    },
+    {
+      "name": "the rate follows the base interval",
+      "baseIntervalMs": 500,
+      "phone": "high",
+      "captures": [
+        {
+          "times": 40,
+          "ms": 85
+        }
+      ],
+      "signals": {
+        "lowMemory": false,
+        "powerSave": false,
+        "thermal": 0,
+        "freeDiskBytes": null
+      },
+      "expect": {
+        "scale": 0.6666666666666666,
+        "intervalMs": 2000,
+        "paused": false,
+        "videoAllowed": true,
+        "why": "slow",
+        "tookMs": 85,
+        "pace": {
+          "step": 3,
+          "patience": 2
+        }
+      }
+    }
+  ],
+  "replayPace": [
+    {
+      "name": "nothing to say about a phone that kept up",
+      "originMs": 0,
+      "fromMs": 0,
+      "untilMs": 60000,
+      "changes": [
+        {
+          "atMs": 0,
+          "scale": 1.0,
+          "intervalMs": 1000,
+          "paused": false,
+          "why": null,
+          "tookMs": null
+        },
+        {
+          "atMs": 5000,
+          "scale": 1.0,
+          "intervalMs": 1000,
+          "paused": false,
+          "why": null,
+          "tookMs": null
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "each stretch has its reason, and the open one lasts until now",
+      "originMs": 1000,
+      "fromMs": 1000,
+      "untilMs": 61000,
+      "changes": [
+        {
+          "atMs": 1000,
+          "scale": 1.0,
+          "intervalMs": 1000,
+          "paused": false,
+          "why": null,
+          "tookMs": null
+        },
+        {
+          "atMs": 13000,
+          "scale": 0.6666666666666666,
+          "intervalMs": 4000,
+          "paused": false,
+          "why": "heat",
+          "tookMs": null
+        },
+        {
+          "atMs": 21000,
+          "scale": 0.6666666666666666,
+          "intervalMs": 4000,
+          "paused": true,
+          "why": "heat",
+          "tookMs": null
+        },
+        {
+          "atMs": 27000,
+          "scale": 1.0,
+          "intervalMs": 1000,
+          "paused": false,
+          "why": null,
+          "tookMs": null
+        },
+        {
+          "atMs": 51000,
+          "scale": 0.6666666666666666,
+          "intervalMs": 4000,
+          "paused": false,
+          "why": "battery",
+          "tookMs": null
+        }
+      ],
+      "expect": [
+        {
+          "tMs": 12000,
+          "ms": 8000,
+          "why": "heat",
+          "scale": 0.67,
+          "everyMs": 4000
+        },
+        {
+          "tMs": 20000,
+          "ms": 6000,
+          "why": "heat",
+          "paused": true
+        },
+        {
+          "tMs": 50000,
+          "ms": 10000,
+          "why": "battery",
+          "scale": 0.67,
+          "everyMs": 4000
+        }
+      ]
+    },
+    {
+      "name": "a phone that goes down step by step is one stretch",
+      "originMs": 0,
+      "fromMs": 0,
+      "untilMs": 60000,
+      "changes": [
+        {
+          "atMs": 1000,
+          "scale": 0.6666666666666666,
+          "intervalMs": 1000,
+          "paused": false,
+          "why": "slow",
+          "tookMs": 52
+        },
+        {
+          "atMs": 4000,
+          "scale": 0.6666666666666666,
+          "intervalMs": 2000,
+          "paused": false,
+          "why": "slow",
+          "tookMs": 61
+        },
+        {
+          "atMs": 9000,
+          "scale": 0.6666666666666666,
+          "intervalMs": 1000,
+          "paused": false,
+          "why": "slow",
+          "tookMs": 61
+        },
+        {
+          "atMs": 11000,
+          "scale": 1.0,
+          "intervalMs": 1000,
+          "paused": false,
+          "why": null,
+          "tookMs": null
+        }
+      ],
+      "expect": [
+        {
+          "tMs": 1000,
+          "ms": 10000,
+          "why": "slow",
+          "scale": 0.67,
+          "everyMs": 2000,
+          "tookMs": 61
+        }
+      ]
+    },
+    {
+      "name": "what a capture takes is told as soon as it is known",
+      "originMs": 0,
+      "fromMs": 0,
+      "untilMs": 60000,
+      "changes": [
+        {
+          "atMs": 0,
+          "scale": 0.6666666666666666,
+          "intervalMs": 4000,
+          "paused": false,
+          "why": "slow",
+          "tookMs": null
+        },
+        {
+          "atMs": 8000,
+          "scale": 0.6666666666666666,
+          "intervalMs": 4000,
+          "paused": false,
+          "why": "slow",
+          "tookMs": 90
+        }
+      ],
+      "expect": [
+        {
+          "tMs": 0,
+          "ms": 60000,
+          "why": "slow",
+          "scale": 0.67,
+          "everyMs": 4000,
+          "tookMs": 90
+        }
+      ]
+    },
+    {
+      "name": "only what the replay shows counts",
+      "originMs": 2000,
+      "fromMs": 6000,
+      "untilMs": 9000,
+      "changes": [
+        {
+          "atMs": 0,
+          "scale": 0.6666666666666666,
+          "intervalMs": 2000,
+          "paused": true,
+          "why": "memory",
+          "tookMs": null
+        },
+        {
+          "atMs": 3000,
+          "scale": 1.0,
+          "intervalMs": 1000,
+          "paused": false,
+          "why": null,
+          "tookMs": null
+        },
+        {
+          "atMs": 4000,
+          "scale": 0.6666666666666666,
+          "intervalMs": 2000,
+          "paused": false,
+          "why": "slow",
+          "tookMs": 48
+        }
+      ],
+      "expect": [
+        {
+          "tMs": 4000,
+          "ms": 3000,
+          "why": "slow",
+          "scale": 0.67,
+          "everyMs": 2000,
+          "tookMs": 48
+        }
+      ]
     }
   ],
   "replayPacker": {
-    "videoTimes": [{ "atMs": [1000, 1000, 900, 1500, 10000], "expect": [0, 1, 2, 602, 2102] }],
+    "videoTimes": [
+      {
+        "atMs": [1000, 1000, 900, 1500, 10000],
+        "expect": [0, 1, 2, 602, 2102]
+      }
+    ],
     "sameShapeRun": [
       {
         "name": "keeps scale changes of same orientation and ratio",
         "frames": [
-          { "w": 540, "h": 960, "format": "jpeg" },
-          { "w": 405, "h": 720, "format": "jpeg" },
-          { "w": 270, "h": 480, "format": "jpeg" }
+          {
+            "w": 540,
+            "h": 960,
+            "format": "jpeg"
+          },
+          {
+            "w": 405,
+            "h": 720,
+            "format": "jpeg"
+          },
+          {
+            "w": 270,
+            "h": 480,
+            "format": "jpeg"
+          }
         ],
         "expectCount": 3
       },
       {
         "name": "cuts at rotation",
         "frames": [
-          { "w": 540, "h": 960, "format": "jpeg" },
-          { "w": 960, "h": 540, "format": "jpeg" },
-          { "w": 960, "h": 540, "format": "jpeg" }
+          {
+            "w": 540,
+            "h": 960,
+            "format": "jpeg"
+          },
+          {
+            "w": 960,
+            "h": 540,
+            "format": "jpeg"
+          },
+          {
+            "w": 960,
+            "h": 540,
+            "format": "jpeg"
+          }
         ],
         "expectCount": 2
       },
       {
         "name": "rejects non-positive dimensions",
         "frames": [
-          { "w": 540, "h": 960, "format": "jpeg" },
-          { "w": 0, "h": 960, "format": "jpeg" }
+          {
+            "w": 540,
+            "h": 960,
+            "format": "jpeg"
+          },
+          {
+            "w": 0,
+            "h": 960,
+            "format": "jpeg"
+          }
         ],
         "expectCount": 0
       }
     ],
     "framesWithin": [
-      { "sizes": [100, 200, 150], "budget": 350, "expectCount": 2 },
-      { "sizes": [100, 200, 150], "budget": 0, "expectCount": 0 },
-      { "sizes": [0, 0], "budget": 0, "expectCount": 0 },
-      { "sizes": [100, 200], "budget": -10, "expectCount": 0 }
+      {
+        "sizes": [100, 200, 150],
+        "budget": 350,
+        "expectCount": 2
+      },
+      {
+        "sizes": [100, 200, 150],
+        "budget": 0,
+        "expectCount": 0
+      },
+      {
+        "sizes": [0, 0],
+        "budget": 0,
+        "expectCount": 0
+      },
+      {
+        "sizes": [100, 200],
+        "budget": -10,
+        "expectCount": 0
+      }
     ]
   },
   "storageNames": {

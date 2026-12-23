@@ -14,7 +14,12 @@ import 'manifest.dart';
 import 'redaction.dart';
 import 'remote_config.dart';
 import 'loop_store.dart';
+import 'masking/mask_touches.dart';
+import 'performance/light_switch.dart';
+import 'performance/performance_meter.dart';
+import 'replay/pace_store.dart';
 import 'replay/replay_recorder.dart';
+import 'watched_call.dart';
 
 const String defaultEndpoint = 'https://nabrila.com';
 
@@ -141,8 +146,23 @@ class NabrilaRuntime {
 
   int _writtenVersion = -1;
 
+  /// What the replay learned about this phone, for the next run.
+  late final PaceStore paces = PaceStore(_storageDir ?? defaultStorageDir);
+
+  /// The fingers on the app, for no picture to show what they lit in a mask.
+  late final MaskTouches touches = MaskTouches(now);
+
   /// Keeps the last moments as masked pictures; null when replay is off.
   ReplayRecorder? replay;
+
+  /// Measures how the app runs; null when the app turned it off.
+  PerformanceMeter? performance;
+
+  /// Whether the person testing sees how the app runs, live.
+  late final LightSwitch light = LightSwitch(
+    false,
+    storageDir: _storageDir ?? defaultStorageDir,
+  );
 
   /// Bumped by [clearSession]. A call that started in an earlier session
   /// is dropped when it answers, so it never lands in the next person's
@@ -161,9 +181,11 @@ class NabrilaRuntime {
   void clearSession() {
     session++;
     buffer.clear();
+    onTheWay.clear();
     unawaited(stored.delete());
     activeRoute = null;
     replay?.clear();
+    performance?.clear();
     _console.reset();
     _prints.reset();
   }
@@ -190,32 +212,36 @@ class NabrilaRuntime {
     buffer.restore(older);
   }
 
-  /// Null coordinates for a tap inside a `NabrilaMask`.
-  void recordTap({
+  /// Null coordinates for a tap inside a `NabrilaMask`. Gives the event, for
+  /// whoever follows the finger to say it was a swipe.
+  RecordedEvent recordTap({
     required double? xNorm,
     required double? yNorm,
     required String? targetHint,
   }) {
-    buffer.add(
-      RecordedEvent.tap(
-        at: now(),
-        xNorm: xNorm,
-        yNorm: yNorm,
-        targetHint: targetHint,
-      ),
+    final tap = RecordedEvent.tap(
+      at: now(),
+      xNorm: xNorm,
+      yNorm: yNorm,
+      targetHint: targetHint,
     );
-    // The replay keeps the screen as it was pressed.
-    replay?.interaction(tap: true);
+    buffer.add(tap);
+    // The replay keeps the screen as it was pressed, but never a masked key.
+    replay?.interaction(tap: xNorm != null);
+    return tap;
   }
 
+  /// [painted]: the screen is already on view.
   void recordNavigation({
     required String action,
     required String? fromRoute,
     required String toRoute,
+    bool painted = false,
   }) {
     final to = routeName(toRoute);
     activeRoute = to;
     replay?.interaction();
+    performance?.screen(to, painted: painted);
     buffer.add(
       RecordedEvent.navigation(
         at: now(),
@@ -232,10 +258,8 @@ class NabrilaRuntime {
         RecordedEvent.log(
           at: now(),
           level: level,
-          message: clip(redactText(message), maxLogMessage),
-          stackTrace: stackTrace == null
-              ? null
-              : clip(redactText(stackTrace), 16000),
+          message: redactHead(message, maxLogMessage),
+          stackTrace: stackTrace == null ? null : redactHead(stackTrace, 16000),
         ),
       );
 
@@ -249,14 +273,15 @@ class NabrilaRuntime {
   void recordPrint(String line) {
     final at = now();
     if (!_console.keep(line)) return _prints.skip(at);
-    _prints.add(buffer, at, clip(redactText(line), maxLogMessage));
+    _prints.add(buffer, at, redactHead(line, maxLogMessage));
   }
 
   /// Method, sanitized URL, status, duration and sizes. Headers and body
   /// previews are included only when [captureBodies] is true, and always
   /// redacted first. Never throws: a URL it cannot read must not break the
-  /// app's own call. [startedIn] is the [session] when the call began. Returns the event, to add the response body once it
-  /// has streamed (see [completeHttp]).
+  /// app's own call. [call] is what followed it since it went out, if
+  /// something did, and [startedIn] the [session] of then. Returns the event,
+  /// to add the response body once it has streamed (see [completeHttp]).
   RecordedEvent? recordHttp({
     required String method,
     required Uri url,
@@ -270,16 +295,20 @@ class NabrilaRuntime {
     String? reqBody,
     String? resBody,
     int? startedIn,
+    WatchedCall? call,
   }) {
-    if (!captureNetwork) return null;
-    if (startedIn != null && startedIn != session) return null;
+    final since = call?.session ?? startedIn;
+    if (!captureNetwork || (since != null && since != session)) {
+      call?.answered(null);
+      return null;
+    }
     try {
-      final event = RecordedEvent.http(
+      final event = httpEvent(
         at: now(),
-        method: method.toUpperCase(),
-        sanitizedUrl: sanitizeUrl(url),
+        method: method,
+        url: url,
         statusCode: statusCode,
-        durationMs: duration.inMilliseconds,
+        duration: duration,
         reqBytes: reqBytes,
         resBytes: resBytes,
         reqHeaders: captureBodies && reqHeaders != null
@@ -292,15 +321,69 @@ class NabrilaRuntime {
         resBodyPreview: captureBodies ? sanitizeBody(resBody) : null,
       );
       buffer.add(event);
+      if (call != null) {
+        call.answered(event);
+      } else {
+        performance?.request(duration);
+        replay?.answered();
+      }
       return event;
     } on Object catch (e) {
       debugPrint('nabrila: could not record an HTTP call: $e');
+      call?.answered(null);
       return null;
     }
   }
 
+  RecordedEvent httpEvent({
+    required DateTime at,
+    required String method,
+    required Uri url,
+    required int? statusCode,
+    required Duration duration,
+    int? reqBytes,
+    int? resBytes,
+    Map<String, String>? reqHeaders,
+    Map<String, String>? resHeaders,
+    String? reqBodyPreview,
+    String? resBodyPreview,
+    bool pending = false,
+  }) => RecordedEvent.http(
+    at: at,
+    method: method.toUpperCase(),
+    sanitizedUrl: sanitizeUrl(url),
+    statusCode: statusCode,
+    durationMs: duration.inMilliseconds,
+    reqBytes: reqBytes,
+    resBytes: resBytes,
+    reqHeaders: reqHeaders,
+    resHeaders: resHeaders,
+    reqBodyPreview: reqBodyPreview,
+    resBodyPreview: resBodyPreview,
+    pending: pending,
+  );
+
+  /// The calls of the app that are on their way.
+  final Set<WatchedCall> onTheWay = {};
+
+  /// What a report carries: the events as they are now and, among them, the
+  /// calls that somebody is still waiting for.
+  EventBuffer freezeEvents() {
+    final waiting =
+        SdkGuard.run('network.waiting', () => callsWaiting(onTheWay, now())) ??
+        const {};
+    final begun = {for (final call in waiting.keys) ?call.event};
+    final frozen = EventBuffer();
+    for (final event in buffer.snapshot()) {
+      if (!begun.contains(event)) frozen.add(event.copy());
+    }
+    waiting.values.forEach(frozen.add);
+    return frozen;
+  }
+
   /// Adds the response body to [event] once the app has read it.
   void completeHttp(RecordedEvent event, {String? resBody, int? resBytes}) {
+    replay?.answered();
     try {
       final preview = sanitizeBody(resBody);
       if (preview != null) event.fields['resBodyPreview'] = preview;

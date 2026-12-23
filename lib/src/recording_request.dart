@@ -3,55 +3,57 @@ import 'dart:io';
 
 import 'guard.dart';
 import 'network_hook.dart';
+import 'recording_response.dart';
 import 'runtime.dart';
+import 'watched_call.dart';
 
-/// A request that records its call when the answer (or the error) comes
-/// back from [close]; everything else goes to [inner] as it is.
+/// A request that follows its [WatchedCall] until the answer (or the error)
+/// comes back from [close] and its body is read; everything else goes to
+/// [inner] as it is. It [_records] the call unless a wrapper of the app does.
 class RecordingRequest implements HttpClientRequest {
-  RecordingRequest(
-    this.inner,
-    this._method,
-    this._url,
-    this._watch,
-    this._session,
-  );
+  RecordingRequest(this.inner, this._call, {required this._records});
 
   final HttpClientRequest inner;
-
-  /// As the app opened it.
-  final String _method;
-  final Uri _url;
-  final Stopwatch _watch;
-  final int _session;
+  final WatchedCall _call;
+  final bool _records;
+  bool _closed = false;
 
   @override
-  Future<HttpClientResponse> close() => inner.close().then(
-    (response) {
-      SdkGuard.run('network.response', () => _record(response));
-      return response;
-    },
-    onError: (Object error, StackTrace stack) {
-      SdkGuard.run('network.error', () => _record(null));
-      // The app gets its error as it would without the SDK.
-      return Future<HttpClientResponse>.error(error, stack);
-    },
-  );
+  Future<HttpClientResponse> close() {
+    _closed = true;
+    return inner.close().then(
+      (response) =>
+          SdkGuard.run('network.response', () {
+            _answered(response);
+            return WatchedCall.neverEnds(response)
+                ? response
+                : RecordingResponse(response, _call);
+          }) ??
+          response,
+      onError: (Object error, StackTrace stack) {
+        SdkGuard.run('network.error', () => _answered(null));
+        // The app gets its error as it would without the SDK.
+        return Future<HttpClientResponse>.error(error, stack);
+      },
+    );
+  }
 
-  void _record(HttpClientResponse? response) => recordCall(
-    _method,
-    _url,
-    _watch,
-    _session,
+  void _answered(HttpClientResponse? response) => answerCall(
+    _call,
     response,
-    inner.contentLength < 0 ? null : inner.contentLength,
+    records: _records,
+    reqBytes: inner.contentLength < 0 ? null : inner.contentLength,
   );
 
   @override
   Future<HttpClientResponse> get done => inner.done;
 
   @override
-  void abort([Object? exception, StackTrace? stackTrace]) =>
-      inner.abort(exception, stackTrace);
+  void abort([Object? exception, StackTrace? stackTrace]) {
+    // Once it is closed, [close] fails and tells.
+    if (!_closed) SdkGuard.run('network.abort', _call.dropped);
+    inner.abort(exception, stackTrace);
+  }
 
   @override
   bool get bufferOutput => inner.bufferOutput;
@@ -132,35 +134,32 @@ class RecordingRequest implements HttpClientRequest {
   }
 }
 
-/// Records one call of the automatic hook: method, sanitized URL, status,
-/// time and sizes, never headers or bodies.
-void recordCall(
-  String method,
-  Uri url,
-  Stopwatch watch,
-  int session,
-  HttpClientResponse? response,
+/// The answer to [call] arrived, or null when it failed. When the automatic
+/// hook [records] it, it keeps method, sanitized URL, status, time and sizes,
+/// never headers or bodies.
+void answerCall(
+  WatchedCall call,
+  HttpClientResponse? response, {
+  required bool records,
   int? reqBytes,
-) {
+}) {
   final runtime = NabrilaRuntime.current;
-  if (runtime == null) return;
-  if (url.toString().startsWith(runtime.endpoint)) return;
   // Images that load fine (`Image.network` and its caches) would push the
   // app's calls out of the last 150 events; a broken one is kept.
-  if (response != null &&
+  final isImage =
+      response != null &&
       response.statusCode < 400 &&
-      response.headers.contentType?.primaryType == 'image') {
-    return;
-  }
+      response.headers.contentType?.primaryType == 'image';
+  if (runtime == null || !records || isImage) return call.answered(call.event);
   runtime.recordHttp(
-    method: method,
-    url: url,
+    method: call.method,
+    url: call.url,
     statusCode: response?.statusCode,
-    duration: watch.elapsed,
+    duration: call.watch.elapsed,
     reqBytes: reqBytes,
     resBytes: response == null || response.contentLength < 0
         ? null
         : response.contentLength,
-    startedIn: session,
+    call: call,
   );
 }

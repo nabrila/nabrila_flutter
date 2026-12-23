@@ -393,7 +393,7 @@ void main() {
     final root = _boundary.currentContext! as Element;
     final item = tester.getCenter(find.text('Open file'));
     final target = resolveTap(root, hitRenderObjects(tester.view.viewId, item));
-    expect(target, (hint: null, masked: true));
+    expect(target, (hint: null, masked: true, field: false));
   });
 
   testWidgets('a portal child under a mask is never named', (tester) async {
@@ -421,6 +421,6 @@ void main() {
       root,
       hitRenderObjects(tester.view.viewId, const Offset(100, 350)),
     );
-    expect(target, (hint: null, masked: true));
+    expect(target, (hint: null, masked: true, field: false));
   });
 }

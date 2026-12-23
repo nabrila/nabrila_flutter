@@ -36,6 +36,35 @@ void paintNativePlaceholders(
   }
 }
 
+/// Hides the whole of a picture of [size] pixels, and says why with [label].
+void paintHidden(Canvas canvas, Size size, double scale, {String? label}) {
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()..color = FlowTokens.maskLightPlaceholder,
+  );
+  if (label == null) return;
+  final builder =
+      ui.ParagraphBuilder(
+          ui.ParagraphStyle(
+            fontSize: 14 * scale,
+            maxLines: 4,
+            textAlign: TextAlign.center,
+          ),
+        )
+        ..pushStyle(ui.TextStyle(color: FlowTokens.maskInkOnLight))
+        ..addText(label);
+  final pad = 24 * scale;
+  final width = size.width - pad * 2;
+  if (width <= 0) return;
+  final paragraph = builder.build()
+    ..layout(ui.ParagraphConstraints(width: width));
+  canvas.drawParagraph(
+    paragraph,
+    Offset(pad, (size.height - paragraph.height) / 2),
+  );
+  paragraph.dispose();
+}
+
 void _dashedRect(Canvas canvas, Rect r, Paint paint) {
   final dash = paint.strokeWidth * 4;
   void line(Offset a, Offset b) {

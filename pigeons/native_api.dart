@@ -33,6 +33,26 @@ class NativeSignals {
   int? freeDiskBytes;
 }
 
+/// What the app has used of the phone since it started. It mirrors `Usage` of
+/// the shared native core; null is what the system does not say.
+class NativeUsage {
+  NativeUsage({this.cpuMicros, this.memoryBytes, this.ageMicros});
+
+  /// Processor time of the app, all its threads together.
+  int? cpuMicros;
+
+  /// Memory the system counts against the app.
+  int? memoryBytes;
+
+  /// How long ago the app's process started; null when iOS started it ahead
+  /// of time, before anybody opened the app.
+  int? ageMicros;
+}
+
+/// How strong the phone is, as its system tells it. It mirrors `PhoneClass` of
+/// the shared native core.
+enum NativePhoneClass { low, normal, high }
+
 /// What the SDK asks of the phone: replay encoding, the outbox folder, the
 /// device model, the sensitive copy and the time iOS grants to finish an
 /// upload. The shake detector keeps its own event channel (`nabrila/shake`).
@@ -79,10 +99,25 @@ abstract class NabrilaNativeApi {
   /// switch.
   String deviceModel();
 
+  /// The version of the system as its owner knows it, `"Android 16 (API 36)"`.
+  /// Null where Dart already tells it: on Android it only has the name of the
+  /// build.
+  String? systemVersion();
+
+  /// How strong the phone is, read off the UI thread. Never fails: what the
+  /// system does not say counts as a normal phone.
+  @async
+  NativePhoneClass phoneClass();
+
   /// Battery saver, heat, memory and free disk, read off the UI thread. Never
   /// fails: what the system does not say counts as fine.
   @async
   NativeSignals signals();
+
+  /// Processor time, memory and age of the app's process, read off the UI
+  /// thread. Never fails.
+  @async
+  NativeUsage usage();
 
   /// Copies [text] (a link that carries a report key) so the system hides it
   /// from clipboard previews and other devices. False when it could not.

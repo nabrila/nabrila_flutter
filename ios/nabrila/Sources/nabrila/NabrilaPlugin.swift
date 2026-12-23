@@ -82,7 +82,7 @@ public class NabrilaPlugin: NSObject, FlutterPlugin, NabrilaNativeApi {
             FlutterStandardTypedData(
               bytes: try VideoEncoder.encode(
                 frames: frames.map(\.data), times: times.map { Int($0) }, width: Int(width),
-                height: Int(height), bitrate: Int(bitrate), quality: quality))
+                height: Int(height), quality: quality))
           })
       }
     }
@@ -92,6 +92,16 @@ public class NabrilaPlugin: NSObject, FlutterPlugin, NabrilaNativeApi {
   func storageDir() async throws -> String? { Self.storageDir() }
 
   func deviceModel() throws -> String { Self.deviceModel() }
+
+  func systemVersion() throws -> String? { nil }
+
+  func phoneClass() async throws -> NativePhoneClass {
+    switch PhoneClass.read() {
+    case .low: return .low
+    case .normal: return .normal
+    case .high: return .high
+    }
+  }
 
   func signals() async throws -> NativeSignals {
     // Reads the system's state off the main thread; every read is best effort.
@@ -103,6 +113,12 @@ public class NabrilaPlugin: NSObject, FlutterPlugin, NabrilaNativeApi {
     return NativeSignals(
       lowMemory: read.lowMemory, powerSave: read.powerSave, thermal: Int64(read.thermal),
       freeDiskBytes: read.freeDiskBytes)
+  }
+
+  func usage() async throws -> NativeUsage {
+    let read = ProcessUsage.read()
+    return NativeUsage(
+      cpuMicros: read.cpuMicros, memoryBytes: read.memoryBytes, ageMicros: read.ageMicros)
   }
 
   @MainActor

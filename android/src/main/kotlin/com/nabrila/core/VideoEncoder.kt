@@ -10,8 +10,10 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.os.Build
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
  * Turns the kept replay frames into one H.264 video when a report is sent.
@@ -84,12 +86,16 @@ internal class VideoEncoder(private val cacheDir: File) {
       // Declared nullable from API 37's stubs on; an AVC encoder always has both.
       val video = checkNotNull(type.videoCapabilities) { "no video capabilities" }
       val encoder = checkNotNull(type.encoderCapabilities) { "no encoder capabilities" }
-      val (width, height) = fitSize(video, sourceWidth, sourceHeight)
+      val picture = fit(video, sourceWidth, sourceHeight)
+      val (width, height) = picture.codedWidth to picture.codedHeight
       val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
         setInteger(MediaFormat.KEY_COLOR_FORMAT, YUV420_FLEXIBLE)
         setInteger(MediaFormat.KEY_FRAME_RATE, 1)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 30)
         setInteger(MediaFormat.KEY_BIT_RATE, video.bitrateRange.clamp(bitrate))
+        // The colors [writeYuv] writes, named: a player that has to guess
+        // shows others.
+        nameColors(this)
         // B-frames would reorder samples; one picture per second needs none.
         if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         // Software encoders (and some cheap hardware ones) overshoot the
@@ -112,9 +118,26 @@ internal class VideoEncoder(private val cacheDir: File) {
       codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
       codec.start()
       muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-      val drain = Drain(codec, muxer)
+      val drain = Drain(codec, muxer, picture)
       val pixels = IntArray(width * height)
       val options = BitmapFactory.Options().apply { inMutable = true }
+      // Puts a frame in [pixels]; false leaves there the one it had.
+      fun load(jpeg: ByteArray): Boolean {
+        val decoded = decode(jpeg, options, bitmap) ?: return false
+        bitmap = decoded
+        // Frames come at the governor's different scales. One of the size of
+        // the video, nearly all of them, goes in as it is.
+        val same = decoded.width == picture.width && decoded.height == picture.height
+        val sized = if (same) decoded else Bitmap.createScaledBitmap(decoded, picture.width, picture.height, true)
+        try {
+          sized.getPixels(pixels, 0, width, 0, 0, picture.width, picture.height)
+        } finally {
+          if (sized !== decoded) sized.recycle()
+        }
+        picture.fill(pixels)
+        return true
+      }
+      var loaded = false
       var previous = -1L
       var first: Luma? = null
       var firstUs = 0L
@@ -122,21 +145,11 @@ internal class VideoEncoder(private val cacheDir: File) {
       for ((index, jpeg) in frames.withIndex()) {
         val ms = times[index]
         if (ms <= previous) continue
-        val decoded = decode(jpeg, options, bitmap) ?: continue
-        bitmap = decoded
-        // Frames come at the governor's different scales. Within 15 px of the
-        // video (the rounding to 16) the frame keeps its top-left part; any
-        // other size is scaled to the video.
-        if (decoded.width in width..width + 15 && decoded.height in height..height + 15) {
-          decoded.getPixels(pixels, 0, width, 0, 0, width, height)
-        } else {
-          val scaled = Bitmap.createScaledBitmap(decoded, width, height, true)
-          try {
-            scaled.getPixels(pixels, 0, width, 0, 0, width, height)
-          } finally {
-            if (scaled !== decoded) scaled.recycle()
-          }
-        }
+        // The report counts on a picture at each of these times. One that
+        // cannot be read shows the one before it or, while none came yet, the
+        // next one.
+        loaded = load(jpeg) || loaded || frames.drop(index + 1).any(::load)
+        check(loaded) { "no frame can be read" }
         val input = drain.inputBuffer()
         val image = codec.getInputImage(input) ?: error("no input image")
         writeYuv(image, pixels, width, height)
@@ -205,7 +218,11 @@ internal class VideoEncoder(private val cacheDir: File) {
   }
 
   /** Moves encoded samples into the muxer. */
-  private class Drain(private val codec: MediaCodec, private val muxer: MediaMuxer) {
+  private class Drain(
+    private val codec: MediaCodec,
+    private val muxer: MediaMuxer,
+    private val picture: VideoFrame,
+  ) {
     var samples = 0
     private var started = false
     private var track = -1
@@ -234,7 +251,10 @@ internal class VideoEncoder(private val cacheDir: File) {
           }
           index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
             check(!started) { "format changed twice" }
-            track = muxer.addTrack(codec.outputFormat)
+            // Not every encoder repeats the colors it was told: the file does.
+            val format = codec.outputFormat.also(::nameColors)
+            showOnly(picture, format)
+            track = muxer.addTrack(format)
             muxer.start()
             started = true
           }
@@ -266,12 +286,22 @@ internal class VideoEncoder(private val cacheDir: File) {
     /** Lowest quantizer allowed (0 is lossless, 51 the coarsest). */
     private const val MIN_QP = 32
 
+    /** Where an H.264 encoder leaves the header of the video. */
+    private const val SPS_KEY = "csd-0"
+
     private const val YUV420_FLEXIBLE = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
 
+    /** What [writeYuv] writes, in the words of the file. */
+    fun nameColors(format: MediaFormat) {
+      format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+      format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+      format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+    }
+
     /**
-     * RGB to BT.601 limited-range YUV 4:2:0 into the encoder's own planes,
-     * honoring their strides (each vendor lays them out differently). Chroma
-     * is the average of each 2x2 block, so thin colored text stays clean.
+     * RGB to limited-range YUV 4:2:0 into the encoder's own planes, honoring
+     * their strides (each vendor lays them out differently). Chroma is the
+     * average of each 2x2 block, so thin colored text stays clean.
      */
     fun writeYuv(image: android.media.Image, argb: IntArray, width: Int, height: Int) {
       val planes = image.planes
@@ -281,10 +311,7 @@ internal class VideoEncoder(private val cacheDir: File) {
         val base = row * y.rowStride
         for (col in 0 until width) {
           val p = argb[row * width + col]
-          val r = (p shr 16) and 0xff
-          val g = (p shr 8) and 0xff
-          val b = p and 0xff
-          yBuf.put(base + col * y.pixelStride, (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).toByte())
+          yBuf.put(base + col * y.pixelStride, Bt709.y((p shr 16) and 0xff, (p shr 8) and 0xff, p and 0xff).toByte())
         }
       }
       val u = planes[1]
@@ -305,8 +332,8 @@ internal class VideoEncoder(private val cacheDir: File) {
           r = r shr 2
           g = g shr 2
           b = b shr 2
-          uBuf.put(row * u.rowStride + col * u.pixelStride, (((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128).toByte())
-          vBuf.put(row * v.rowStride + col * v.pixelStride, (((112 * r - 94 * g - 18 * b + 128) shr 8) + 128).toByte())
+          uBuf.put(row * u.rowStride + col * u.pixelStride, Bt709.u(r, g, b).toByte())
+          vBuf.put(row * v.rowStride + col * v.pixelStride, Bt709.v(r, g, b).toByte())
         }
       }
     }
@@ -328,19 +355,32 @@ internal class VideoEncoder(private val cacheDir: File) {
       return (hardware.take(2) + software).distinct()
     }
 
-    /**
-     * Sides that are multiples of 16 (some encoders take nothing else) and
-     * that the encoder supports, scaled down keeping the aspect ratio.
-     */
-    fun fitSize(caps: MediaCodecInfo.VideoCapabilities, width: Int, height: Int): Pair<Int, Int> {
+    /** The picture as it is or, for an encoder that takes nothing so big, smaller in the same shape. */
+    fun fit(caps: MediaCodecInfo.VideoCapabilities, width: Int, height: Int): VideoFrame {
       var scale = 1.0
       repeat(20) {
-        val w = maxOf(16, (width * scale).toInt() / 16 * 16)
-        val h = maxOf(16, (height * scale).toInt() / 16 * 16)
-        if (caps.isSizeSupported(w, h)) return w to h
+        val frame = VideoFrame(
+          maxOf(1, (width * scale).roundToInt()),
+          maxOf(1, (height * scale).roundToInt()),
+        )
+        if (caps.isSizeSupported(frame.codedWidth, frame.codedHeight)) return frame
         scale *= 0.9
       }
       throw IllegalArgumentException("size ${width}x$height not supported")
+    }
+
+    /** Says in the file which part of the coded blocks is the picture. */
+    fun showOnly(picture: VideoFrame, format: MediaFormat) {
+      val header = format.getByteBuffer(SPS_KEY) ?: return
+      val bytes = ByteArray(header.remaining()).also { header.duplicate().get(it) }
+      val cut = SpsCrop.write(
+        bytes,
+        right = picture.codedWidth - picture.shownWidth,
+        bottom = picture.codedHeight - picture.shownHeight,
+      ) ?: return
+      format.setByteBuffer(SPS_KEY, ByteBuffer.wrap(cut))
+      format.setInteger(MediaFormat.KEY_WIDTH, picture.shownWidth)
+      format.setInteger(MediaFormat.KEY_HEIGHT, picture.shownHeight)
     }
   }
 }

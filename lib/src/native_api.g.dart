@@ -97,6 +97,10 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
+/// How strong the phone is, as its system tells it. It mirrors `PhoneClass` of
+/// the shared native core.
+enum NativePhoneClass { low, normal, high }
+
 /// What the phone says about its own state right now (T-52): the replay
 /// slows down or stops when the phone struggles. It mirrors `Signals` of the
 /// shared native core.
@@ -161,6 +165,62 @@ class NativeSignals {
   }
 }
 
+/// What the app has used of the phone since it started. It mirrors `Usage` of
+/// the shared native core; null is what the system does not say.
+class NativeUsage {
+  NativeUsage({this.cpuMicros, this.memoryBytes, this.ageMicros});
+
+  /// Processor time of the app, all its threads together.
+  int? cpuMicros;
+
+  /// Memory the system counts against the app.
+  int? memoryBytes;
+
+  /// How long ago the app's process started; null when iOS started it ahead
+  /// of time, before anybody opened the app.
+  int? ageMicros;
+
+  List<Object?> _toList() {
+    return <Object?>[cpuMicros, memoryBytes, ageMicros];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static NativeUsage decode(Object result) {
+    result as List<Object?>;
+    return NativeUsage(
+      cpuMicros: result[0] as int?,
+      memoryBytes: result[1] as int?,
+      ageMicros: result[2] as int?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! NativeUsage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(cpuMicros, other.cpuMicros) &&
+        _deepEquals(memoryBytes, other.memoryBytes) &&
+        _deepEquals(ageMicros, other.ageMicros);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'NativeUsage(cpuMicros: $cpuMicros, memoryBytes: $memoryBytes, ageMicros: $ageMicros)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -168,8 +228,14 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    } else if (value is NativeSignals) {
+    } else if (value is NativePhoneClass) {
       buffer.putUint8(129);
+      writeValue(buffer, value.index);
+    } else if (value is NativeSignals) {
+      buffer.putUint8(130);
+      writeValue(buffer, value.encode());
+    } else if (value is NativeUsage) {
+      buffer.putUint8(131);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -180,7 +246,12 @@ class _PigeonCodec extends StandardMessageCodec {
   Object? readValueOfType(int type, ReadBuffer buffer) {
     switch (type) {
       case 129:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : NativePhoneClass.values[value];
+      case 130:
         return NativeSignals.decode(readValue(buffer)!);
+      case 131:
+        return NativeUsage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -354,6 +425,47 @@ class NabrilaNativeApi {
     return pigeonVar_replyValue! as String;
   }
 
+  /// The version of the system as its owner knows it, `"Android 16 (API 36)"`.
+  /// Null where Dart already tells it: on Android it only has the name of the
+  /// build.
+  Future<String?> systemVersion() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.nabrila.NabrilaNativeApi.systemVersion$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as String?;
+  }
+
+  /// How strong the phone is, read off the UI thread. Never fails: what the
+  /// system does not say counts as a normal phone.
+  Future<NativePhoneClass> phoneClass() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.nabrila.NabrilaNativeApi.phoneClass$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as NativePhoneClass;
+  }
+
   /// Battery saver, heat, memory and free disk, read off the UI thread. Never
   /// fails: what the system does not say counts as fine.
   Future<NativeSignals> signals() async {
@@ -372,6 +484,26 @@ class NabrilaNativeApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as NativeSignals;
+  }
+
+  /// Processor time, memory and age of the app's process, read off the UI
+  /// thread. Never fails.
+  Future<NativeUsage> usage() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.nabrila.NabrilaNativeApi.usage$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as NativeUsage;
   }
 
   /// Copies [text] (a link that carries a report key) so the system hides it

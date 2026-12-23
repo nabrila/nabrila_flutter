@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nabrila/nabrila.dart';
+import 'package:nabrila/src/native_api.g.dart';
 import 'package:nabrila/src/runtime.dart';
 
 import 'support/open_envelope.dart';
@@ -151,6 +152,16 @@ void main() {
       storageDir: _freshOutbox(),
     );
     Nabrila.debugSetRuntime(runtime);
+    final phone = tester.binding.defaultBinaryMessenger;
+    const version = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.nabrila.NabrilaNativeApi.systemVersion',
+      NabrilaNativeApi.pigeonChannelCodec,
+    );
+    phone.setMockDecodedMessageHandler<Object?>(
+      version,
+      (_) async => <Object?>['Android 16 (API 36)'],
+    );
+    addTearDown(() => phone.setMockDecodedMessageHandler(version, null));
     Nabrila.setContext('env', 'staging');
     Nabrila.setContext('auth_token', 'abc');
     await tester.pumpWidget(_app());
@@ -252,6 +263,7 @@ void main() {
     );
     final manifest = opened!.manifest;
     expect(manifest['kind'], 'visual');
+    expect((manifest['device']! as Map)['osVersion'], 'Android 16 (API 36)');
     expect(manifest['context'], {'env': 'staging', 'auth_token': '[REDACTED]'});
     final element = manifest['element']! as Map;
     expect(element['label'], 'Pay now');
@@ -301,6 +313,7 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       await tester.ensureVisible(find.byIcon(Icons.lock_outline));
+      await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.lock_outline));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

@@ -213,6 +213,37 @@ void main() {
     runtime.delivery.dispose();
   });
 
+  // The tabs that keep their state change no route: only the picture that
+  // answers the tap shows another one.
+  for (final MapEntry(key: how, value: stage) in _stages.entries) {
+    testWidgets('a kept tab is found with the picture that shows it: $how', (
+      tester,
+    ) async {
+      final tabs = GlobalKey<_TabsState>();
+      await tester.pumpWidget(
+        NabrilaScope(
+          child: MaterialApp(home: _Tabs(stage, key: tabs)),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.idle();
+      expect(runtime.activeRoute, '/tab0');
+      for (final to in const [1, 0, 2]) {
+        await tester.tap(find.text('Go to $to'));
+        // The picture that answers, and the walk that follows it.
+        await tester.pump();
+        await tester.idle();
+        expect(runtime.activeRoute, '/tab$to');
+        await tester.pump(const Duration(seconds: 2));
+        await tester.idle();
+        expect(runtime.activeRoute, '/tab$to', reason: 'and it stays');
+      }
+      expect(routes(), hasLength(4));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
   testWidgets('with the SDK off nothing is recorded', (tester) async {
     Nabrila.debugSetRuntime(null);
     await tester.pumpWidget(_wrap(MaterialApp(home: const Text('Home'))));
@@ -220,4 +251,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(runtime.buffer.toJson(), isEmpty);
   });
+}
+
+typedef _Stage = Widget Function(int on, List<Widget> pages, PageController at);
+
+final Map<String, _Stage> _stages = {
+  'IndexedStack': (on, pages, _) => IndexedStack(index: on, children: pages),
+  'PageView': (_, pages, at) => PageView(
+    controller: at,
+    physics: const NeverScrollableScrollPhysics(),
+    children: pages,
+  ),
+  'Offstage and TickerMode': (on, pages, _) => Stack(
+    children: [
+      for (final (i, page) in pages.indexed)
+        Offstage(
+          offstage: i != on,
+          child: TickerMode(enabled: i == on, child: page),
+        ),
+    ],
+  ),
+};
+
+/// Three tabs with a navigator each, all of them kept, put on view by [stage].
+class _Tabs extends StatefulWidget {
+  const _Tabs(this.stage, {super.key});
+
+  final _Stage stage;
+
+  @override
+  State<_Tabs> createState() => _TabsState();
+}
+
+class _TabsState extends State<_Tabs> {
+  final PageController _at = PageController();
+  int _on = 0;
+
+  late final List<Widget> _pages = [
+    for (var i = 0; i < 3; i++)
+      _Kept(
+        child: Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            settings: RouteSettings(name: '/tab$i'),
+            builder: (_) => Text('Tab $i'),
+          ),
+        ),
+      ),
+  ];
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(child: widget.stage(_on, _pages, _at)),
+      for (var i = 0; i < 3; i++)
+        TextButton(
+          onPressed: () {
+            setState(() => _on = i);
+            if (_at.hasClients) _at.jumpToPage(i);
+          },
+          child: Text('Go to $i'),
+        ),
+    ],
+  );
+}
+
+class _Kept extends StatefulWidget {
+  const _Kept({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Kept> createState() => _KeptState();
+}
+
+class _KeptState extends State<_Kept> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
 }

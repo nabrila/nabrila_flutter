@@ -1,0 +1,125 @@
+{
+  "stallMs": 100,
+  "leastMovingMs": 500,
+  "parts": ["build", "raster", "busy"],
+  "smoothness": [
+    [0, 600, "good"],
+    [100, 600, "good"],
+    [101, 600, "fair"],
+    [250, 600, "fair"],
+    [251, 600, "poor"],
+    [150, 30000, "good"],
+    [151, 30000, "fair"],
+    [300, 30000, "fair"],
+    [301, 30000, "poor"],
+    [101, 20200, "good"],
+    [251, 25100, "fair"]
+  ],
+  "levels": {
+    "answer": [
+      [100, "good"],
+      [101, "fair"],
+      [250, "fair"],
+      [251, "poor"]
+    ],
+    "wait": [
+      [1000, "good"],
+      [1001, "fair"],
+      [4000, "fair"],
+      [4001, "poor"]
+    ],
+    "start": [
+      [2000, "good"],
+      [2001, "fair"],
+      [5000, "fair"],
+      [5001, "poor"]
+    ]
+  },
+  "report": {
+    "build": "profile",
+    "hz": 60,
+    "phoneClass": "low",
+    "startMs": 2300,
+    "screens": [
+      {
+        "route": "/home",
+        "tMs": -200,
+        "ms": 3591,
+        "openMs": 17,
+        "readyMs": 433,
+        "frames": 40,
+        "movingMs": 667,
+        "tapMs": 446
+      },
+      {
+        "route": "/catalog",
+        "tMs": 3391,
+        "ms": 5663,
+        "openMs": 46,
+        "readyMs": 1679,
+        "frames": 165,
+        "late": 2,
+        "movingMs": 3150,
+        "lostMs": 400,
+        "lostIn": {
+          "build": 283,
+          "raster": 117
+        },
+        "worstMs": 283,
+        "scroll": {
+          "movingMs": 2700,
+          "lostMs": 400,
+          "lostIn": {
+            "build": 283,
+            "raster": 117
+          },
+          "worstMs": 283
+        },
+        "memoryMb": 231
+      }
+    ],
+    "stalls": [
+      {
+        "tMs": 1220,
+        "ms": 420,
+        "in": "busy"
+      },
+      {
+        "tMs": 6766,
+        "ms": 283,
+        "in": "build",
+        "scroll": true,
+        "buildMs": 300,
+        "rasterMs": 5
+      },
+      {
+        "tMs": 7800,
+        "ms": 117,
+        "in": "raster",
+        "scroll": true,
+        "buildMs": 4,
+        "rasterMs": 140
+      }
+    ],
+    "late": [6766, 283, 1034, 117],
+    "taps": [1220, 446],
+    "phone": [
+      {
+        "tMs": 3391,
+        "memoryMb": 180
+      },
+      {
+        "tMs": 9054,
+        "cpu": 35,
+        "memoryMb": 231,
+        "heat": 2,
+        "powerSave": true,
+        "lowMemory": true
+      }
+    ],
+    "own": {
+      "ms": 9,
+      "lostMs": 0
+    }
+  }
+}

@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import '../design_widgets.dart';
 import '../mask.dart';
 import 'clip_radius.dart';
+import 'list_window.dart';
+import 'mask_heroes.dart';
 import 'mask_shape.dart';
 import 'surface.dart';
 import 'text_shapes.dart';
@@ -24,7 +26,7 @@ bool paintsNothing(Widget widget) =>
 
 /// Shape that covers all of [box], or null when it cannot be placed.
 MaskShape? coverOf(RenderBox box, RenderBox boundary, Color? surface) {
-  final rect = placeIn(box, boundary);
+  final rect = placeIn(box, boundary, paintedBy(box));
   if (rect == null) return null;
   final clipped = rect.intersect(Offset.zero & boundary.size);
   if (clipped.width <= 0 || clipped.height <= 0) return null;
@@ -76,31 +78,111 @@ List<MaskShape> leafShapes(
 /// image, the whole box of anything not known to be safe. The background,
 /// borders and shapes of the layout stay. Solid mode, and any failure while
 /// measuring, cover the whole mask.
+///
+/// [window] is what the lists above leave in view (see [windowAt]), and
+/// [parent] the render object above [element]: a shape is cut where the lists
+/// cut what it hides. With [whole] any mask is covered as a solid one. The
+/// [heroes] in it are noted.
 List<MaskShape> maskShapes(
   Element element,
   RenderBox boundary, {
+  bool whole = false,
   Color? surface,
   bool knownSurface = false,
+  RenderObject? parent,
+  Rect? window,
+  MaskHeroes? heroes,
 }) {
   final mask = element.widget as NabrilaMask;
   final box = element.renderObject;
   if (box is! RenderBox) return const [];
   final bg = knownSurface ? surface : surfaceBehind(element);
   List<MaskShape>? shapes;
-  if (mask.mode == NabrilaMaskMode.skeleton) {
+  if (!whole && mask.mode == NabrilaMaskMode.skeleton) {
     try {
       shapes = <MaskShape>[];
-      if (!_walk(element, boundary, bg, shapes, isRoot: true)) {
-        shapes = null;
-      }
+      final all = _walk(
+        element,
+        boundary,
+        bg,
+        parent,
+        window,
+        shapes,
+        heroes,
+        isRoot: true,
+      );
+      if (!all) shapes = null;
     } on Object {
       shapes = null;
     }
   }
   if (shapes != null) return shapes;
-  final cover = coverOf(box, boundary, bg);
-  return cover == null ? const [] : [cover];
+  return [
+    ?coverOf(box, boundary, bg)?.through(window),
+    ...paintedShapes(
+      element,
+      boundary,
+      surface: bg,
+      parent: parent,
+      window: window,
+      heroes: heroes,
+      but: box,
+    ),
+  ];
 }
+
+/// Covers whatever is painted in [top]: a menu, whose own box is the screen it
+/// opened on. With [but], only what goes out of that box: a badge on a corner,
+/// a card moved out of its place.
+List<MaskShape> paintedShapes(
+  Element top,
+  RenderBox boundary, {
+  Color? surface,
+  RenderObject? parent,
+  Rect? window,
+  MaskHeroes? heroes,
+  RenderBox? but,
+}) {
+  final shapes = <MaskShape>[];
+  final inside = but == null ? null : Offset.zero & but.size;
+  void visit(Element element, RenderObject? parent, Rect? window) {
+    if (paintsNothing(element.widget)) return;
+    heroes?.pass(element, masked: true);
+    var (up, seen) = (parent, window);
+    if (element is RenderObjectElement) {
+      final object = element.renderObject;
+      seen = windowAt(object, boundary, parent: parent, window: window);
+      up = object;
+      if (object is RenderBox && _paintsItself(element.widget, object)) {
+        final place = but == null
+            ? null
+            : placeIn(object, but, paintedBy(object));
+        if (place == null || inside?.expandToInclude(place) != inside) {
+          final cover = coverOf(object, boundary, surface);
+          if (cover != null) addThrough(seen, cover, shapes);
+        }
+      }
+    }
+    element.debugVisitOnstageChildren((child) => visit(child, up, seen));
+  }
+
+  top.debugVisitOnstageChildren((child) => visit(child, parent, window));
+  return shapes;
+}
+
+/// Whether [object] may paint something of its own, and not only place or cut
+/// what is in it.
+bool _paintsItself(Widget widget, RenderBox object) =>
+    widget is ColoredBox ||
+    object is RenderDecoratedBox ||
+    object is RenderPhysicalModel ||
+    object is RenderPhysicalShape ||
+    (object is RenderCustomPaint &&
+        (object.painter != null || object.foregroundPainter != null)) ||
+    // The menu of a control is placed by one as large as the screen.
+    !(widget is LayoutBuilder ||
+        widget is RepaintBoundary ||
+        _isSafeLeaf(object));
 
 /// Collects shapes under [element]. False when something could not be
 /// measured and the whole mask must be covered instead.
@@ -108,19 +190,28 @@ bool _walk(
   Element element,
   RenderBox boundary,
   Color? surface,
-  List<MaskShape> out, {
+  RenderObject? parent,
+  Rect? window,
+  List<MaskShape> out,
+  MaskHeroes? heroes, {
   bool isRoot = false,
 }) {
   final widget = element.widget;
   if (!isRoot && paintsNothing(widget)) return true;
+  heroes?.pass(element, masked: true);
   final here = surfaceAfter(widget, surface);
+  var (up, seen) = (parent, window);
+  if (element is RenderObjectElement) {
+    up = element.renderObject;
+    seen = windowAt(up, boundary, parent: parent, window: window);
+  }
   final ink = inkDecoration(widget);
   if (hasDecorationImage(ink)) {
     final box = element.renderObject;
     if (box is! RenderBox) return false;
     final cover = coverOf(box, boundary, here);
     if (cover == null) return false;
-    out.add(cover);
+    addThrough(seen, cover, out);
   }
   var ok = true;
   if (element is RenderObjectElement && !isRoot) {
@@ -130,29 +221,31 @@ bool _walk(
         object is RenderImage) {
       final shapes = _classify(object as RenderBox, boundary, here);
       if (shapes == null) return false;
-      out.addAll(shapes);
+      for (final shape in shapes) {
+        addThrough(seen, shape, out);
+      }
       return true;
     }
     final decoration = object is RenderDecoratedBox ? object.decoration : null;
     if (object is RenderCustomPaint && !_paintsOnlyShapes(object)) {
       final cover = coverOf(object, boundary, here);
       if (cover == null) return false;
-      out.add(cover);
+      addThrough(seen, cover, out);
       return true;
     }
     if (hasDecorationImage(decoration)) {
       final cover = coverOf(object as RenderBox, boundary, here);
       if (cover == null) return false;
-      out.add(cover);
+      addThrough(seen, cover, out);
     } else if (!_hasChildren(object) && !_isSafeLeaf(object)) {
       if (object is! RenderBox) return false;
       final cover = coverOf(object, boundary, here);
       if (cover == null) return false;
-      out.add(cover);
+      addThrough(seen, cover, out);
     }
   }
   element.debugVisitOnstageChildren((child) {
-    if (ok && !_walk(child, boundary, here, out)) ok = false;
+    if (ok && !_walk(child, boundary, here, up, seen, out, heroes)) ok = false;
   });
   return ok;
 }

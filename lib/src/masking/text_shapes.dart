@@ -24,6 +24,16 @@ Rect? placeIn(RenderBox box, RenderBox boundary, [Rect? local]) {
   }
 }
 
+/// Where [box] paints: its own box, and text that is let out of it
+/// ([TextOverflow.visible]) as far as it goes.
+Rect paintedBy(RenderBox box) {
+  final own = Offset.zero & box.size;
+  if (box is! RenderParagraph || box.overflow != TextOverflow.visible) {
+    return own;
+  }
+  return own.expandToInclude(Offset.zero & box.textSize);
+}
+
 Color? _colorOf(InlineSpan? span) {
   if (span == null) return null;
   final own = span.style?.color;
@@ -138,7 +148,7 @@ List<MaskShape>? _bars(
   } on Object {
     return null;
   }
-  final view = Offset.zero & box.size;
+  final view = paintedBy(box);
   final bounds = Offset.zero & boundary.size;
   final shapes = <MaskShape>[];
   for (final line in lines) {

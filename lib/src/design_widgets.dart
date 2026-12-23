@@ -90,6 +90,15 @@ bool isMaterialControl(Widget widget) =>
     widget is material.Checkbox ||
     widget is bundled.Checkbox;
 
+/// A dialog or a sheet: a screen the app builds and shows over another, unlike
+/// the menu that a control brings with it.
+bool isDialogOrSheet(Route<dynamic> route) =>
+    route is RawDialogRoute ||
+    route is material.ModalBottomSheetRoute ||
+    route is bundled.ModalBottomSheetRoute ||
+    route is cupertino.CupertinoModalPopupRoute ||
+    route is bundled_cupertino.CupertinoModalPopupRoute;
+
 /// The message of a Material `Tooltip`, or null for any other widget.
 String? tooltipMessage(Widget widget) => switch (widget) {
   material.Tooltip(:final message) => message,

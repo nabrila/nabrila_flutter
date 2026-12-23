@@ -357,6 +357,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
     annotations: _annotations,
     strings: s,
     summary: widget.summary,
+    light: widget.runtime.performance == null ? null : widget.runtime.light,
     note: _note,
     kind: _kind,
     pointed: _pointed,

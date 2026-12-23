@@ -16,12 +16,14 @@ class ReportSummary {
     this.bodies = false,
     this.replaySeconds,
     this.contextKeys = const [],
+    this.performance = false,
   });
 
   factory ReportSummary.of(
     EventBuffer events, {
     int? replaySeconds,
     Iterable<String> contextKeys = const [],
+    bool performance = false,
   }) {
     var taps = 0, screens = 0, requests = 0, logs = 0;
     var bodies = false;
@@ -51,6 +53,7 @@ class ReportSummary {
       bodies: bodies,
       replaySeconds: replaySeconds,
       contextKeys: contextKeys.toList(),
+      performance: performance,
     );
   }
 
@@ -65,6 +68,9 @@ class ReportSummary {
   /// Length of the recording of the last moments, or null without one.
   final int? replaySeconds;
   final List<String> contextKeys;
+
+  /// Whether it says how the app ran.
+  final bool performance;
 
   /// What is sent at a glance, one short line each, shown above Send. The
   /// full list is [lines].
@@ -96,6 +102,7 @@ class ReportSummary {
         .replaceAll('{requests}', '$requests')
         .replaceAll('{logs}', '$logs'),
     if (requests > 0) bodies ? s.includedBodies : s.includedNoBodies,
+    if (performance) s.includedPerformance,
     if (contextKeys.isNotEmpty)
       s.includedContext.replaceAll('{keys}', contextKeys.join(', ')),
     s.includedDevice,

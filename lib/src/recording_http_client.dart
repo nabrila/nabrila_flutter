@@ -5,7 +5,7 @@ import 'guard.dart';
 import 'network_hook.dart';
 import 'network_claims.dart';
 import 'recording_request.dart';
-import 'runtime.dart';
+import 'watched_call.dart';
 
 /// An `HttpClient` that records each call and hands everything else to
 /// [inner] as it is.
@@ -20,27 +20,29 @@ class RecordingHttpClient implements HttpClient {
     Future<HttpClientRequest> opened,
   ) {
     final start = SdkGuard.run('network.open', () {
-      final runtime = NabrilaRuntime.current;
-      if (runtime == null || Zone.current[recordedByWrapper] == true) {
-        return null;
+      final wrapper = Zone.current[recordedByWrapper];
+      if (wrapper != null) {
+        return wrapper is WatchedCall ? (wrapper, false) : null;
       }
-      if (takeClaim(method, url)) return null;
-      return (Stopwatch()..start(), runtime.session);
+      final claim = takeClaim(method, url);
+      final call = WatchedCall.start(method, url);
+      claim?.call = call;
+      return call == null ? null : (call, claim == null);
     });
     if (start == null) return opened;
-    final (watch, session) = start;
+    final (call, records) = start;
     return opened.then(
       (request) =>
           SdkGuard.run(
             'network.request',
-            () => RecordingRequest(request, method, url, watch, session),
+            () => RecordingRequest(request, call, records: records),
           ) ??
           request,
       onError: (Object error, StackTrace stack) {
         // No connection (offline, refused, DNS): the call still happened.
         SdkGuard.run(
           'network.error',
-          () => recordCall(method, url, watch, session, null, null),
+          () => answerCall(call, null, records: records),
         );
         return Future<HttpClientRequest>.error(error, stack);
       },

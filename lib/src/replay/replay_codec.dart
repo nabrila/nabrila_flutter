@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../native_channel.dart';
+import '../phone_class.dart';
 import 'replay_governor.dart';
 
 /// Native encoders of the replay (`ios/` and `android/` of this package).
@@ -48,6 +49,9 @@ class ReplayCodec {
     }
   }
 
+  /// How strong this phone is; null when nobody says.
+  Future<PhoneClass?> phoneClass() => PhoneClass.read();
+
   /// JPEG of an opaque RGBA picture.
   Future<Uint8List?> jpeg(
     Uint8List rgba,
@@ -57,8 +61,8 @@ class ReplayCodec {
   }) => _call('jpeg', () => nativeApi.jpeg(rgba, width, height, quality));
 
   /// One H.264 MP4 of JPEG [frames], each shown at its [times] entry (ms
-  /// from the first frame, increasing). The encoder keeps a constant
-  /// [quality] (0 to 1) where it can, and [bitrate] where it cannot.
+  /// from the first frame, increasing), of about [quality] (0 to 1). An
+  /// Android encoder that cannot be asked for a quality gets [bitrate].
   Future<Uint8List?> video(
     List<Uint8List> frames,
     List<int> times,
