@@ -59,7 +59,12 @@ void main() {
           rig.navigator().pop();
           await rig.play(600);
         }
-        await tester.runAsync(() => forceGC(fullGcCycles: 3));
+        // On a slow machine the last page may outlive the first rounds with
+        // nobody holding it. One that is really kept outlives them all.
+        bool kept() => seen.any((page) => page.target != null);
+        for (var round = 0; round < 10 && (round == 0 || kept()); round++) {
+          await tester.runAsync(() => forceGC(fullGcCycles: 3));
+        }
         expect(seen, hasLength(6));
         expect(seen.where((page) => page.target != null), isEmpty);
         expect(rig.moves(), hasLength(records ? 12 : 0));
