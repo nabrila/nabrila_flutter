@@ -34,11 +34,6 @@ abstract final class PerformanceRules {
   /// https://web.dev/articles/lcp
   static Level wait(num ms) => _of(ms, 1000, 4000);
 
-  /// From the icon to the first picture. Google Play: five seconds from cold
-  /// is excessive, and two when the app was still warm.
-  /// https://developer.android.com/topic/performance/vitals/launch-time
-  static Level start(num ms) => _of(ms, 2000, 5000);
-
   /// A screen that stays still this long, in ms, is frozen and not only slow.
   static const int stallMs = 100;
 

@@ -107,7 +107,6 @@ MaskScan scanMasks(
           rootBox,
           whole: whole,
           surface: surface,
-          knownSurface: true,
           parent: parent,
           window: window,
           heroes: heroes,
@@ -116,12 +115,7 @@ MaskScan scanMasks(
       return;
     }
     if (widget is EditableText) {
-      final field = fieldShapes(
-        element,
-        rootBox,
-        surface: surface,
-        knownSurface: true,
-      );
+      final field = fieldShapes(element, rootBox, surface: surface);
       for (final shape in field) {
         addThrough(seen, shape, shapes);
       }
@@ -129,12 +123,7 @@ MaskScan scanMasks(
     }
     if ((maskText && widget is RichText) ||
         (maskImages && widget is RawImage)) {
-      final leaf = leafShapes(
-        element,
-        rootBox,
-        surface: surface,
-        knownSurface: true,
-      );
+      final leaf = leafShapes(element, rootBox, surface: surface);
       for (final shape in leaf) {
         addThrough(seen, shape, shapes);
       }
@@ -182,7 +171,3 @@ bool isNativeView(Widget widget) =>
     widget is AppKitView ||
     widget is PlatformViewLink ||
     widget is HtmlElementView;
-
-/// Native views on screen under [root], for the screenshot.
-List<Rect> scanNativeViews(Element root, RenderBox rootBox) =>
-    scanMasks(root, rootBox).native;

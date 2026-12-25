@@ -50,20 +50,12 @@ class UploadException implements Exception {
 /// Header that proves a key upload belongs to the report it names.
 const String keyTokenHeader = 'X-Nabrila-Key-Token';
 
-const Duration _timeout = Duration(seconds: 30);
-
 /// Longest silence allowed while sending or receiving: a link that stops
 /// moving is cut then, however long the whole upload may take.
 const Duration idleTimeout = Duration(seconds: 30);
 
 /// Largest response body kept from the API (matches native uploaders' 64 KB cap).
 const int _maxReplyBytes = 64 * 1024;
-
-/// Time allowed to send [bytes]: 30 seconds plus one per 16 KB, so a 2 MB
-/// report still goes out over a weak 2G link (about 130 kbps) instead of
-/// being cut and sent again from the start.
-Duration uploadTimeout(int bytes) =>
-    _timeout + Duration(milliseconds: bytes * 1000 ~/ 16384);
 
 /// `POST {endpoint}/api/v1/reports`, then `PUT .../{id}/key` if the server
 /// asks for custody and does not have the key yet (architecture.md,
@@ -81,8 +73,6 @@ Future<UploadResult> uploadReport({
   bool keepKeyOnDevice = false,
   Duration idle = idleTimeout,
   DateTime Function()? clock,
-  @visibleForTesting Duration? total,
-  @visibleForTesting Duration? ceiling,
 }) async {
   final response = await _send(
     client,
@@ -90,9 +80,7 @@ Future<UploadResult> uploadReport({
     Uri.parse('$endpoint/api/v1/reports'),
     appKey,
     sealed.envelope,
-    total ?? uploadTimeout(sealed.envelope.length),
     idle: idle,
-    ceiling: ceiling,
   );
   if (response.statusCode != 201 && response.statusCode != 200) {
     throw _failure(response, (clock ?? DateTime.now)());
@@ -144,6 +132,7 @@ Future<UploadResult> uploadReport({
     id: id,
     link: buildShareLink(id: id, key: sealed.key, origin: endpoint),
     expiresAt: expiresAt is String ? expiresAt : null,
+    held: json['held'] == true,
     keyStoredOnServer: stored,
     keyCustodyFailed: failed,
     keyToken: failed && !refused ? keyToken : null,
@@ -181,7 +170,6 @@ Future<KeyUpload> storeKey({
       Uri.parse('$endpoint/api/v1/reports/${Uri.encodeComponent(id)}/key'),
       appKey,
       key,
-      _timeout,
       headers: {keyTokenHeader: keyToken},
     );
     return switch (response.statusCode) {
@@ -209,18 +197,14 @@ String get clientHeader {
 /// One request that is really cancelled when it runs out of time: a plain
 /// `.timeout` would leave the old upload running and the retry would share
 /// the weak link with it. It is cut after [idle] without a byte going out
-/// or coming in. [timeout] only cuts a link that is also quiet: while bytes
-/// keep moving a slow upload is never cut for being slow (CL-06), up to a
-/// very generous [ceiling] so nothing runs forever.
+/// or coming in. A slow upload can keep moving for up to 15 minutes (CL-06).
 Future<http.Response> _send(
   http.Client client,
   String method,
   Uri url,
-  String? appKey,
-  List<int> body,
-  Duration timeout, {
+  String appKey,
+  List<int> body, {
   Duration idle = idleTimeout,
-  Duration? ceiling,
   Map<String, String> headers = const {},
   String contentType = 'application/octet-stream',
 }) async {
@@ -229,26 +213,13 @@ Future<http.Response> _send(
     if (!abort.isCompleted) abort.complete();
   }
 
-  final sinceMove = Stopwatch()..start();
-  final life = Stopwatch()..start();
-  final hardCap = ceiling ?? const Duration(minutes: 15);
-  late Timer total;
-  void check() {
-    if (life.elapsed >= hardCap || sinceMove.elapsed >= idle) return cut();
-    // Moving: look again later instead of cutting a slow link.
-    total = Timer(timeout < idle ? timeout : idle, check);
-  }
-
-  total = Timer(timeout, check);
+  final total = Timer(const Duration(minutes: 15), cut);
   var quiet = Timer(idle, cut);
   var finished = false;
   void moved() {
     // The body stream may still hand out a last chunk after the request
     // ended; it must not start a timer nobody will cancel.
     if (finished) return;
-    sinceMove
-      ..reset()
-      ..start();
     quiet.cancel();
     quiet = Timer(idle, cut);
   }
@@ -260,9 +231,9 @@ Future<http.Response> _send(
         ..headers['X-Nabrila-Client'] = clientHeader
         ..headers.addAll(headers)
         ..contentLength = body.length;
-  if (appKey != null) request.headers['Authorization'] = 'Bearer $appKey';
+  request.headers['Authorization'] = 'Bearer $appKey';
   final aborted = abort.future.then<Never>(
-    (_) => throw TimeoutException('nabrila upload', timeout),
+    (_) => throw TimeoutException('nabrila upload'),
   );
   // Never reported as unhandled when the request ends first.
   aborted.ignore();
@@ -340,8 +311,7 @@ const Map<String, UploadFailure> _permanent = {
 
 /// Codes of the Nabrila API that pass when the team's plan allows it again:
 /// the month resets on the 1st (UTC) or the team upgrades, or picks the app
-/// again after a downgrade (D28). Up to 0.3.0 they were final and the report
-/// was lost.
+/// again after a downgrade (D38).
 const Map<String, UploadFailure> _waitForPlan = {
   'quota': UploadFailure.quota,
   // 403 after a downgrade left the app outside its plan, or the workspace
@@ -357,9 +327,7 @@ final RegExp _intRetryAfter = RegExp(r'^[+-]?\d+$');
 
 DateTime _nextMonthUtc(DateTime now) {
   final utc = now.toUtc();
-  return utc.month == 12
-      ? DateTime.utc(utc.year + 1, 1, 1)
-      : DateTime.utc(utc.year, utc.month + 1, 1);
+  return DateTime.utc(utc.year, utc.month + 1);
 }
 
 /// Fallback when a proxy drops `Retry-After`; matches `uploadRetryAfter` in
@@ -429,21 +397,13 @@ UploadException _failure(http.Response response, DateTime now) {
   return UploadException(failure, status, retryAfter);
 }
 
-/// Sends [body] as JSON with the app key (none when [appKey] is null, as in
-/// the tester's answer, which proves itself with its own secret) and returns
-/// the response, or throws [UploadException] on a network failure or timeout.
-Future<http.Response> sendJson(
-  http.Client client,
-  String method,
-  Uri url,
-  String? appKey, [
-  Object? body,
-]) => _send(
-  client,
-  method,
-  url,
-  appKey,
-  body == null ? const [] : utf8.encode(jsonEncode(body)),
-  const Duration(seconds: 20),
-  contentType: 'application/json',
-);
+/// Reads the JSON config with the app key.
+Future<http.Response> getConfig(http.Client client, Uri url, String appKey) =>
+    _send(
+      client,
+      'GET',
+      url,
+      appKey,
+      const [],
+      contentType: 'application/json',
+    );

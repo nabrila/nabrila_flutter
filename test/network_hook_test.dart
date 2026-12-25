@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:nabrila/dio.dart';
 import 'package:nabrila/nabrila.dart';
 import 'package:nabrila/src/network_claims.dart';
@@ -31,6 +32,9 @@ void main() {
     server.listen((request) async {
       final response = request.response;
       switch (request.uri.path) {
+        case '/redirect':
+          await response.redirect(base.replace(path: '/data'));
+          return;
         case '/photo.png':
           response.headers.contentType = ContentType('image', 'png');
           response.add([1, 2, 3]);
@@ -64,6 +68,70 @@ void main() {
     for (final e in runtime.buffer.toJson())
       if (e['kind'] == 'http') e,
   ];
+
+  test('path arguments cannot change the host or become a scheme', () async {
+    final client = HttpClient();
+    addTearDown(client.close);
+    for (final path in ['10:30/x', '//img/x']) {
+      final request = await client.get(base.host, base.port, path);
+      final response = await request.close();
+      await response.drain<void>();
+      expect(calls().last['sanitizedUrl'], request.uri.toString());
+    }
+  });
+
+  test('closing a request twice gives one response and one event', () async {
+    final client = HttpClient();
+    addTearDown(client.close);
+    final request = await client.getUrl(base);
+    final first = request.close();
+    final second = request.close();
+    expect(await first, same(await second));
+    await (await first).drain<void>();
+    expect(calls(), hasLength(1));
+  });
+
+  test('a body preview keeps the final URL and IO response', () async {
+    final client = NabrilaHttpClient(IOClient(), captureBodies: true);
+    addTearDown(client.close);
+    final response = await client.send(
+      http.Request('GET', base.replace(path: '/redirect')),
+    );
+    await response.stream.drain<void>();
+    expect(response, isA<IOStreamedResponse>());
+    expect(
+      (response as http.BaseResponseWithUrl).url,
+      base.replace(path: '/data'),
+    );
+    expect(calls().single['resBodyPreview'], '{"ok":true}');
+  });
+
+  test(
+    'a later Dio response rejection does not record a second event',
+    () async {
+      final dio = Dio()
+        ..interceptors.add(NabrilaDioInterceptor())
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onResponse: (response, handler) {
+              handler.reject(
+                DioException(
+                  requestOptions: response.requestOptions,
+                  response: response,
+                ),
+                true,
+              );
+            },
+          ),
+        );
+      addTearDown(dio.close);
+      await expectLater(
+        dio.get<Object?>(base.toString()),
+        throwsA(isA<DioException>()),
+      );
+      expect(calls(), hasLength(1));
+    },
+  );
 
   test('package:http without a wrapper is recorded', () async {
     final response = await http.get(

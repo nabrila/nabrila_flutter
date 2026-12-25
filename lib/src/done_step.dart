@@ -2,12 +2,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
 
 import 'clipboard.dart';
-import 'flow_style.dart';
 import 'flow_tokens.g.dart';
 import 'l10n.dart';
+import 'my_reports.dart';
 
 /// The screen after a report goes out: a check that draws itself, the light
 /// of the firefly turning on beside it, and one action. The link is copied
@@ -19,12 +18,18 @@ class DoneStep extends StatefulWidget {
     required this.link,
     required this.strings,
     required this.onClose,
+    this.onTaken,
+    this.held = false,
     this.keyCustodyFailed = false,
   });
 
   final String link;
+  final bool held;
   final NabrilaStrings strings;
   final VoidCallback onClose;
+
+  /// The link was copied or shared: closing no longer loses it.
+  final VoidCallback? onTaken;
 
   /// The link works, but the team's inbox could not keep the key.
   final bool keyCustodyFailed;
@@ -78,7 +83,12 @@ class _DoneStepState extends State<DoneStep>
     } on Object {
       copied = false;
     }
+    if (copied) widget.onTaken?.call();
     if (mounted) setState(() => _copied = copied);
+  }
+
+  Future<void> _share() async {
+    if (await shareLink(widget.link)) widget.onTaken?.call();
   }
 
   /// One tap of the phone when the check closes, as a payment app does.
@@ -115,10 +125,10 @@ class _DoneStepState extends State<DoneStep>
                       header: true,
                       liveRegion: true,
                       child: Text(
-                        s.linkReady,
+                        widget.held ? s.linkHeld : s.linkReady,
                         textAlign: TextAlign.center,
                         style: text.headlineSmall?.copyWith(
-                          color: FlowColors.text,
+                          color: FlowTokens.text,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -129,24 +139,22 @@ class _DoneStepState extends State<DoneStep>
                     Text(
                       s.linkWarning,
                       textAlign: TextAlign.center,
-                      style: text.bodySmall?.copyWith(color: FlowColors.muted),
+                      style: text.bodySmall?.copyWith(color: FlowTokens.muted),
                     ),
-                    if (widget.keyCustodyFailed) ...[
+                    if (widget.keyCustodyFailed && !widget.held) ...[
                       const SizedBox(height: 10),
                       Text(
                         s.keyCustodyFailed,
                         textAlign: TextAlign.center,
                         style: text.bodySmall?.copyWith(
-                          color: FlowColors.textSoft,
+                          color: FlowTokens.textSoft,
                         ),
                       ),
                     ],
                     const Spacer(),
                     const SizedBox(height: 32),
                     FilledButton.icon(
-                      onPressed: () => SharePlus.instance.share(
-                        ShareParams(text: widget.link),
-                      ),
+                      onPressed: _share,
                       icon: Icon(Icons.adaptive.share),
                       label: Text(s.share),
                     ),
@@ -190,7 +198,7 @@ class _DoneStepState extends State<DoneStep>
       child: Text(
         s.linkCopiedAuto,
         textAlign: TextAlign.center,
-        style: text.bodyLarge?.copyWith(color: FlowColors.textSoft),
+        style: text.bodyLarge?.copyWith(color: FlowTokens.textSoft),
       ),
     );
   }
@@ -288,7 +296,7 @@ class _DoneMarkPainter extends CustomPainter {
       canvas.drawPath(
         drawn,
         Paint()
-          ..color = FlowColors.accent
+          ..color = FlowTokens.accent
           ..style = PaintingStyle.stroke
           ..strokeWidth = FlowTokens.sizeDoneMarkStroke
           ..strokeCap = StrokeCap.round
@@ -318,14 +326,14 @@ class _DoneMarkPainter extends CustomPainter {
           spot,
           core + 3,
           Paint()
-            ..color = FlowColors.night900.withValues(
+            ..color = FlowTokens.night900.withValues(
               alpha: math.min(1, light * 3),
             ),
         )
         ..drawCircle(
           spot,
           core,
-          Paint()..color = FlowColors.light.withValues(alpha: light),
+          Paint()..color = FlowTokens.light.withValues(alpha: light),
         );
     }
   }

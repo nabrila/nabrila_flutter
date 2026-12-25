@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,22 +12,6 @@ import 'support/replay_rig.dart';
 // not lose the taps that have nothing to do with it.
 
 const _nowhere = {'xNorm': null, 'yNorm': null, 'targetHint': null};
-
-/// Keeps the pixels of every picture as it is handed over.
-class _Album extends FakePhone {
-  final List<Uint8List> pictures = [];
-
-  @override
-  Future<Uint8List?> jpeg(
-    Uint8List rgba,
-    int width,
-    int height, {
-    int quality = 60,
-  }) {
-    pictures.add(Uint8List.fromList(rgba));
-    return super.jpeg(rgba, width, height, quality: quality);
-  }
-}
 
 void main() {
   late ReplayRig rig;
@@ -287,7 +270,7 @@ void main() {
 
   // A form that makes room for the keyboard scrolls once its frame is done.
   testWidgets('a page that scrolls right after it is painted', (tester) async {
-    final album = _Album();
+    final album = Album();
     final form = ScrollController();
     const secret = Color(0xFF00FF00);
     rig = ReplayRig(tester);
@@ -312,7 +295,7 @@ void main() {
       ),
       phone: album,
     );
-    album.pictures.clear();
+    album.pages.clear();
     for (var i = 1; i <= 60; i++) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => form.jumpTo((i % 10) * 37),
@@ -320,8 +303,9 @@ void main() {
       rig.recorder.interaction(tap: true);
       await rig.play(16);
     }
-    expect(album.pictures, isNotEmpty);
-    for (final picture in album.pictures) {
+    expect(album.pages, isNotEmpty);
+    for (final page in album.pages) {
+      final picture = page.pixels;
       var seen = 0;
       for (var at = 0; at < picture.length; at += 4) {
         final green = picture[at + 1] - math.max(picture[at], picture[at + 2]);

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import 'guard.dart';
 import 'network_claims.dart';
@@ -126,19 +128,15 @@ class NabrilaHttpClient extends http.BaseClient {
 /// The start of a text request body, or null for a binary or unknown one.
 /// The request itself is never changed.
 String? _requestPreview(http.BaseRequest request) {
-  try {
-    if (request is! http.Request) return null;
-    if (!isTextContentType(request.headers['content-type'])) return null;
-    final bytes = request.bodyBytes;
-    return utf8.decode(
-      bytes.length > _maxPreviewBytes
-          ? bytes.sublist(0, _maxPreviewBytes)
-          : bytes,
-      allowMalformed: true,
-    );
-  } on Object {
-    return null;
-  }
+  if (request is! http.Request) return null;
+  if (!isTextContentType(request.headers['content-type'])) return null;
+  final bytes = request.bodyBytes;
+  return utf8.decode(
+    bytes.length > _maxPreviewBytes
+        ? bytes.sublist(0, _maxPreviewBytes)
+        : bytes,
+    allowMalformed: true,
+  );
 }
 
 /// [response] with a stream that hands every chunk on as it arrives and
@@ -168,8 +166,15 @@ http.StreamedResponse _teed(
       },
     ),
   );
+  if (response case http.BaseResponseWithUrl(:final url)) {
+    if (response is IOStreamedResponse) {
+      return _IoPreview(response, stream, url);
+    }
+    return _PreviewWithUrl(response, stream, url);
+  }
+  if (response is IOStreamedResponse) return _IoPreviewBase(response, stream);
   return http.StreamedResponse(
-    http.ByteStream(stream),
+    stream,
     response.statusCode,
     contentLength: response.contentLength,
     request: response.request,
@@ -178,4 +183,47 @@ http.StreamedResponse _teed(
     persistentConnection: response.persistentConnection,
     reasonPhrase: response.reasonPhrase,
   );
+}
+
+class _IoPreviewBase extends IOStreamedResponse {
+  _IoPreviewBase(this.original, Stream<List<int>> stream)
+    : super(
+        stream,
+        original.statusCode,
+        contentLength: original.contentLength,
+        request: original.request,
+        headers: original.headers,
+        isRedirect: original.isRedirect,
+        persistentConnection: original.persistentConnection,
+        reasonPhrase: original.reasonPhrase,
+      );
+  final IOStreamedResponse original;
+  @override
+  Future<Socket> detachSocket() => original.detachSocket();
+}
+
+class _IoPreview extends _IoPreviewBase implements http.BaseResponseWithUrl {
+  _IoPreview(super.original, super.stream, this.url);
+  @override
+  final Uri url;
+}
+
+class _PreviewWithUrl extends http.StreamedResponse
+    implements http.BaseResponseWithUrl {
+  _PreviewWithUrl(
+    http.StreamedResponse original,
+    Stream<List<int>> stream,
+    this.url,
+  ) : super(
+        stream,
+        original.statusCode,
+        contentLength: original.contentLength,
+        request: original.request,
+        headers: original.headers,
+        isRedirect: original.isRedirect,
+        persistentConnection: original.persistentConnection,
+        reasonPhrase: original.reasonPhrase,
+      );
+  @override
+  final Uri url;
 }

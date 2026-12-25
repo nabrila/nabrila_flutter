@@ -27,8 +27,6 @@ import 'runtime.dart';
 import 'shake.dart';
 import 'tap_resolver.dart';
 
-export 'floating_button.dart' show clampButtonOffset;
-
 /// Wrap the whole app with it: `runApp(const NabrilaScope(child: MyApp()))`.
 ///
 /// While the SDK is disabled it returns [child] untouched. While enabled it
@@ -502,7 +500,10 @@ class _NabrilaScopeState extends State<NabrilaScope>
   @override
   Future<bool> didPopRoute() async =>
       SdkGuard.run('scope.pop', () {
-        if (_capture == null) return false;
+        if (_capture == null) {
+          _runtime?.backPressed();
+          return false;
+        }
         _back.press();
         return true;
       }) ??
@@ -510,7 +511,12 @@ class _NabrilaScopeState extends State<NabrilaScope>
 
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) =>
-      SdkGuard.run('scope.backGesture', () => _capture != null) ?? false;
+      SdkGuard.run('scope.backGesture', () {
+        if (_capture != null) return true;
+        _runtime?.backStarted();
+        return false;
+      }) ??
+      false;
 
   @override
   void handleCommitBackGesture() {

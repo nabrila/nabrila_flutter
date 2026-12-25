@@ -18,9 +18,6 @@ class Fluency {
     worst = math.max(worst, frame.lost);
     lostIn[frame.part] = (lostIn[frame.part] ?? 0) + frame.lost;
   }
-
-  /// Milliseconds lost in a second of movement.
-  double get perSecond => moving == 0 ? 0 : lost * 1000 / moving;
 }
 
 /// A request of the app, in microseconds of the engine's clock.

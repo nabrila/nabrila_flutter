@@ -89,7 +89,11 @@ public class NabrilaPlugin: NSObject, FlutterPlugin, NabrilaNativeApi {
     return try Self.guarded { try made.get() }
   }
 
-  func storageDir() async throws -> String? { Self.storageDir() }
+  /// Folder where sealed reports wait until the server confirms them:
+  /// Application Support, excluded from iCloud backups (see `OutboxFiles`).
+  func storageDir() async throws -> String? {
+    OutboxFiles.inAppSupport()?.directory.path
+  }
 
   func deviceModel() throws -> String { Self.deviceModel() }
 
@@ -132,7 +136,7 @@ public class NabrilaPlugin: NSObject, FlutterPlugin, NabrilaNativeApi {
       UIPasteboard.general.string = text
     #else
       UIPasteboard.general.setItems(
-        [["public.utf8-plain-text": text]], options: [.localOnly: true])
+        [["public.utf8-plain-text": text]], options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 300)])
     #endif
     return true
   }
@@ -193,11 +197,6 @@ public class NabrilaPlugin: NSObject, FlutterPlugin, NabrilaNativeApi {
     return "apple \(machine)".lowercased()
   }
 
-  /// Folder where sealed reports wait until the server confirms them:
-  /// Application Support, excluded from iCloud backups (see `OutboxFiles`).
-  private static func storageDir() -> String? {
-    OutboxFiles.inAppSupport()?.directory.path
-  }
 }
 
 /// Adapts the plain-callback `ShakeStream` to the `nabrila/shake` event channel.

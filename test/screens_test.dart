@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nabrila/nabrila.dart';
 import 'package:nabrila/src/runtime.dart';
 
+import 'support/pump_until.dart';
+
 // The SDK's screens (mark, describe, result) under the conditions of real
 // phones: text at 200 %, right to left, dark mode, a tablet and a rotation
 // in the middle of an annotation. None may overflow (T-54).
@@ -17,18 +19,6 @@ Widget _app() => NabrilaScope(
     home: const Scaffold(body: Center(child: Text('Home'))),
   ),
 );
-
-Future<void> _until(WidgetTester tester, bool Function() done) async {
-  await tester.runAsync(() async {
-    // By time, not by count: a slow runner takes longer on each pump.
-    final clock = Stopwatch()..start();
-    while (clock.elapsed < const Duration(seconds: 30) && !done()) {
-      await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-  });
-  await tester.pump();
-}
 
 Future<NabrilaRuntime> _start(
   WidgetTester tester, {
@@ -62,7 +52,7 @@ Future<NabrilaRuntime> _start(
   addTearDown(runtime.delivery.dispose);
   await tester.pumpWidget(_app());
   await tester.runAsync(() async => tester.tap(_bug));
-  await _until(tester, () => find.byType(RawImage).evaluate().isNotEmpty);
+  await pumpUntil(tester, () => find.byType(RawImage).evaluate().isNotEmpty);
   return runtime;
 }
 
@@ -95,7 +85,7 @@ Future<void> _walk(WidgetTester tester, {bool result = true}) async {
   if (!result) return _settle(tester);
   // Result: sending against a server that is down ends in the failed view.
   await tester.runAsync(() async => tester.tap(find.text('Send')));
-  await _until(
+  await pumpUntil(
     tester,
     () => find.textContaining('saved on this phone').evaluate().isNotEmpty,
   );

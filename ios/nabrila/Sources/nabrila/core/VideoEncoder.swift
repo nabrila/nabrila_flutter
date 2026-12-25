@@ -6,6 +6,7 @@ import VideoToolbox
 /// Turns the kept replay frames into one H.264 video when a report is sent.
 /// Not thread-safe: each SDK calls it from one serial queue.
 enum VideoEncoder {
+  static let processPrefix = "nabrila-\(UUID().uuidString)-"
   private static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
   /// How the video keeps the colors of the app, named in the file: a player
@@ -25,6 +26,7 @@ enum VideoEncoder {
   static func deleteLeftovers(in directory: URL = FileManager.default.temporaryDirectory) {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
     for name in names where name.hasPrefix("nabrila-") && name.hasSuffix(".mp4") {
+      if name.hasPrefix(processPrefix) { continue }
       try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
     }
   }
@@ -109,7 +111,9 @@ enum VideoEncoder {
       }
     }
     VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
-    return try write(samples.all())
+    let encoded = try samples.all()
+    guard encoded.count == kept.count else { throw NativeError(code: "video_encode") }
+    return try write(encoded)
   }
 
   private static func makeSession(width: Int, height: Int) throws -> VTCompressionSession {
@@ -138,7 +142,7 @@ enum VideoEncoder {
     func add(_ sample: CMSampleBuffer?, at ms: Int, _ status: OSStatus) {
       lock.lock()
       defer { lock.unlock() }
-      // A frame the encoder drops comes without a sample: the video goes on without it.
+      // A dropped picture is detected by the final sample count.
       guard status == noErr, let sample else {
         if status != noErr { failure = status }
         return
@@ -167,7 +171,7 @@ enum VideoEncoder {
       throw NativeError(code: "video_empty")
     }
     let url = FileManager.default.temporaryDirectory
-      .appendingPathComponent("nabrila-\(UUID().uuidString).mp4")
+      .appendingPathComponent("\(processPrefix)\(UUID().uuidString).mp4")
     defer { try? FileManager.default.removeItem(at: url) }
     guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else {
       throw NativeError(code: "video_writer")
@@ -211,12 +215,7 @@ enum VideoEncoder {
 
   /// Whether this device's H.264 encoder takes a constant quality.
   static let supportsQuality: Bool = {
-    var made: VTCompressionSession?
-    let status = VTCompressionSessionCreate(
-      allocator: nil, width: 320, height: 640, codecType: kCMVideoCodecType_H264,
-      encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil,
-      outputCallback: nil, refcon: nil, compressionSessionOut: &made)
-    guard status == noErr, let session = made else { return false }
+    guard let session = try? makeSession(width: 320, height: 640) else { return false }
     defer { VTCompressionSessionInvalidate(session) }
     var supported: CFDictionary?
     guard VTSessionCopySupportedPropertyDictionary(session, supportedPropertyDictionaryOut: &supported) == noErr,

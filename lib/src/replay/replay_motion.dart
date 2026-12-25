@@ -62,9 +62,6 @@ class ReplayMotion {
     _lists.pictured();
   }
 
-  /// Whether the way of this finger is being kept.
-  bool follows(int pointer) => _fingers.follows(pointer);
-
   /// A finger went down at [local], outside any mask and any text field.
   void touchDown(PointerEvent event, Offset local) {
     if (_box case final root?) _fingers.down(event, local, root.size);

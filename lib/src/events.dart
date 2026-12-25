@@ -83,15 +83,18 @@ class RecordedEvent {
     if (kind == 'tap' && fields['xNorm'] != null) fields['swipe'] = way.name;
   }
 
+  /// [system] when the phone's own back button or gesture did it.
   factory RecordedEvent.navigation({
     required DateTime at,
     required String action,
     required String? fromRoute,
     required String toRoute,
+    bool system = false,
   }) => RecordedEvent._(at, 'navigation', {
     'action': clip(action, _maxAction),
     if (fromRoute != null) 'fromRoute': clip(fromRoute, _maxRoute),
     'toRoute': clip(toRoute, _maxRoute),
+    if (system) 'system': true,
   });
 
   /// [level] is one of `debug`, `info`, `warn`, `error`.
@@ -197,6 +200,7 @@ class RecordedEvent {
           action: action,
           fromRoute: text(fields['fromRoute']),
           toRoute: toRoute,
+          system: fields['system'] == true,
         );
       case 'log':
         final level = text(fields['level']);
@@ -243,10 +247,6 @@ class RecordedEvent {
 /// In-memory ring buffer. It is written to disk only when the app goes to
 /// the background (see `EventsStore`), already redacted.
 class EventBuffer {
-  EventBuffer({int capacity = maxEvents})
-    : capacity = capacity > 0 ? capacity : 0;
-
-  final int capacity;
   final List<RecordedEvent> _events = [];
 
   /// Bumped by every change, so a writer can tell nothing is new.
@@ -260,18 +260,14 @@ class EventBuffer {
   /// Puts [event] in place of the newest one.
   void replaceLast(RecordedEvent event) {
     version++;
-    if (_events.isEmpty) {
-      add(event);
-    } else {
-      _events[_events.length - 1] = event;
-    }
+    _events.last = event;
   }
 
   void add(RecordedEvent event) {
     version++;
     _events.add(event);
-    if (_events.length > capacity) {
-      _events.removeRange(0, _events.length - capacity);
+    if (_events.length > maxEvents) {
+      _events.removeRange(0, _events.length - maxEvents);
     }
   }
 
@@ -293,12 +289,12 @@ class EventBuffer {
   }
 
   /// Puts [older] events (restored from an earlier run) before the ones
-  /// recorded so far, keeping the newest [capacity]. They do not count as a
+  /// recorded so far, keeping the newest [maxEvents]. They do not count as a
   /// change to write down again.
   void restore(List<RecordedEvent> older) {
     _events.insertAll(0, older);
-    if (_events.length > capacity) {
-      _events.removeRange(0, _events.length - capacity);
+    if (_events.length > maxEvents) {
+      _events.removeRange(0, _events.length - maxEvents);
     }
   }
 
@@ -319,14 +315,11 @@ class EventBuffer {
 ///
 /// A line joins the open event when it comes in the same synchronous run
 /// as the previous line (`debugPrint` prints all the lines of a text in
-/// one loop) or within [window] of it, nothing else was recorded in
+/// one loop) or within [printJoinWindow] of it, nothing else was recorded in
 /// between and the joined message stays within [maxLogMessage]. The time
 /// alone is not enough: the first print after a cold start can take a few
 /// milliseconds per line. Lines must already be redacted.
 class PrintJoiner {
-  PrintJoiner({this.window = printJoinWindow});
-
-  final Duration window;
   RecordedEvent? _open;
   DateTime? _lastAt;
   bool _sameRun = false;
@@ -369,7 +362,8 @@ class PrintJoiner {
     final previous = _lastAt;
     final diff = previous == null ? null : at.difference(previous);
     final together =
-        _sameRun || (diff != null && !diff.isNegative && diff <= window);
+        _sameRun ||
+        (diff != null && !diff.isNegative && diff <= printJoinWindow);
     _lastAt = at;
     if (!_sameRun) {
       _sameRun = true;

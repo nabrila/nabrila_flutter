@@ -239,14 +239,42 @@ void main() {
     runtime.delivery.dispose();
   });
 
-  test('the clock of events never goes back', () {
+  test('event time includes sleep and never moves backwards', () {
+    var wall = DateTime.utc(2026, 12, 24, 9);
+    final runtime = NabrilaRuntime(appKey: 'nbr_test', clock: () => wall);
+    final start = runtime.now();
+    wall = wall.add(const Duration(hours: 3));
+    expect(runtime.now().difference(start), const Duration(hours: 3));
+    wall = start;
+    expect(runtime.now(), start.add(const Duration(hours: 3)));
+  });
+
+  testWidgets('replacing a hidden route keeps the visible screen', (
+    tester,
+  ) async {
     final runtime = NabrilaRuntime(appKey: 'nbr_test');
-    var last = runtime.now();
-    for (var i = 0; i < 1000; i++) {
-      final now = runtime.now();
-      expect(now.isBefore(last), isFalse);
-      last = now;
-    }
+    Nabrila.debugSetRuntime(runtime);
+    final key = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: key,
+        navigatorObservers: [Nabrila.navigatorObserver],
+        home: const SizedBox(),
+      ),
+    );
+    Route<void> page(String name) => MaterialPageRoute<void>(
+      settings: RouteSettings(name: name),
+      builder: (_) => const SizedBox(),
+    );
+    final top = page('/top');
+    unawaited(key.currentState!.push(top));
+    await tester.pumpAndSettle();
+    key.currentState!.replaceRouteBelow(
+      anchorRoute: top,
+      newRoute: page('/hidden'),
+    );
+    await tester.pumpAndSettle();
+    expect(runtime.activeRoute, '/top');
   });
 
   testWidgets('go_router: pushes, goes and shell tabs are recorded', (
@@ -315,12 +343,6 @@ void main() {
     Nabrila.debugSetRuntime(runtime);
     await Nabrila.discardSavedReports();
     expect(dir.listSync(), isEmpty);
-  });
-
-  test('run with enabled false never throws without a binding', () {
-    var called = 0;
-    Nabrila.run(appKey: 'nbr_x', enabled: false, app: () => called++);
-    expect(called, 1);
   });
 }
 

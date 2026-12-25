@@ -45,6 +45,7 @@ void main() {
           action: 'push',
           fromRoute: '/a',
           toRoute: '/b',
+          system: true,
         ),
         RecordedEvent.http(
           at: now,
@@ -75,7 +76,7 @@ void main() {
       expect(back.last.fields['message'], 'line ${maxEvents + 39}');
     });
 
-    test('a trace older than a day is not restored', () async {
+    test('a trace older than six hours is not restored', () async {
       await store().save([_log(now, 'old')]);
       now = now.add(EventsStore.maxAge + const Duration(minutes: 1));
       expect(await store().load(), isEmpty);
@@ -120,7 +121,6 @@ void main() {
       r.recordLog('info', 'before the background');
       await r.persistEvents();
       expect(file().existsSync(), isTrue);
-      final stamp = file().lastModifiedSync();
       file().deleteSync();
       await r.persistEvents();
       expect(
@@ -131,7 +131,6 @@ void main() {
       r.recordLog('info', 'something new');
       await r.persistEvents();
       expect(file().existsSync(), isTrue);
-      expect(stamp, isNotNull);
     });
 
     test('the next start restores them before the new ones', () async {

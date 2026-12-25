@@ -16,12 +16,11 @@ class RecordingRequest implements HttpClientRequest {
   final HttpClientRequest inner;
   final WatchedCall _call;
   final bool _records;
-  bool _closed = false;
+  Future<HttpClientResponse>? _closing;
 
   @override
   Future<HttpClientResponse> close() {
-    _closed = true;
-    return inner.close().then(
+    return _closing ??= inner.close().then(
       (response) =>
           SdkGuard.run('network.response', () {
             _answered(response);
@@ -51,7 +50,7 @@ class RecordingRequest implements HttpClientRequest {
   @override
   void abort([Object? exception, StackTrace? stackTrace]) {
     // Once it is closed, [close] fails and tells.
-    if (!_closed) SdkGuard.run('network.abort', _call.dropped);
+    if (_closing == null) SdkGuard.run('network.abort', _call.dropped);
     inner.abort(exception, stackTrace);
   }
 

@@ -51,8 +51,10 @@ void main() {
       await remember('r1');
       final entry = ((await saved())['reports'] as Map)['r1'] as Map;
       expect(entry['key'], base64Encode([1, 2, 3]));
-      expect(entry.keys, containsAll(['endpoint', 'appKey', 'sentAt']));
-      expect(entry.containsKey('verdictSecret'), isFalse);
+      expect(
+        entry.keys,
+        unorderedEquals(['key', 'endpoint', 'appKey', 'sentAt', 'expiresAt']),
+      );
     });
 
     test('keeps the newest 50', () async {

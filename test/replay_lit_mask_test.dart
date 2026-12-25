@@ -12,30 +12,14 @@ import 'support/replay_rig.dart';
 
 const _digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
-/// Keeps every picture as it is handed over, to look at it.
-class _Album extends FakePhone {
-  final List<({Uint8List pixels, int width})> pages = [];
-
-  @override
-  Future<Uint8List?> jpeg(
-    Uint8List rgba,
-    int width,
-    int height, {
-    int quality = 60,
-  }) {
-    pages.add((pixels: Uint8List.fromList(rgba), width: width));
-    return super.jpeg(rgba, width, height, quality: quality);
-  }
-}
-
 void main() {
   late ReplayRig rig;
-  late _Album album;
+  late Album album;
 
   tearDown(() => Nabrila.debugSetRuntime(null));
 
   Future<void> open(WidgetTester tester, Widget body) async {
-    album = _Album();
+    album = Album();
     await (rig = ReplayRig(tester)).open(
       Scaffold(body: body),
       phone: album,

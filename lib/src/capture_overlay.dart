@@ -8,6 +8,7 @@ import 'done_step.dart';
 import 'element_locator.dart';
 import 'envelope.dart';
 import 'flow_style.dart';
+import 'flow_tokens.g.dart';
 import 'l10n.dart';
 import 'manifest.dart';
 import 'mark_step.dart';
@@ -45,7 +46,7 @@ class NabrilaCaptureOverlay extends StatelessWidget {
     required this.buildManifest,
     required this.onClose,
     this.replay,
-    this.locate,
+    required this.locate,
     this.summary = const ReportSummary(),
     this.back,
   });
@@ -58,7 +59,7 @@ class NabrilaCaptureOverlay extends StatelessWidget {
   final ReplayTake? replay;
 
   /// Finds the widget at a spot of the screenshot (`0..1`), in the live app.
-  final PointedElement Function(Offset spot)? locate;
+  final PointedElement Function(Offset spot) locate;
   final ReportSummary summary;
   final FlowBack? back;
 
@@ -98,7 +99,7 @@ class _CaptureFlow extends StatefulWidget {
     required this.buildManifest,
     required this.onClose,
     this.replay,
-    this.locate,
+    required this.locate,
     this.summary = const ReportSummary(),
     this.back,
   });
@@ -111,7 +112,7 @@ class _CaptureFlow extends StatefulWidget {
   final ReplayTake? replay;
 
   /// Finds the widget at a spot of the screenshot (`0..1`), in the live app.
-  final PointedElement Function(Offset spot)? locate;
+  final PointedElement Function(Offset spot) locate;
   final ReportSummary summary;
   final FlowBack? back;
 
@@ -137,8 +138,11 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   /// 0: mark the screenshot. 1: say what happened and send.
   int _step = 0;
 
-  /// The discard question is on screen.
+  /// A question is on screen.
   bool _asking = false;
+
+  /// The link of the report sent was copied or shared.
+  bool _linkTaken = false;
 
   NabrilaStrings get s => widget.strings;
 
@@ -172,8 +176,10 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   /// Back: from step 2 to the drawing, from the drawing out (asking first
   /// when something would be lost). While sending it waits.
   void _onBack() {
-    if (_asking) {
-      Navigator.of(context).maybePop(false);
+    // A question or a list over the flow goes first.
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
       return;
     }
     switch (_phase) {
@@ -185,7 +191,9 @@ class _CaptureFlowState extends State<_CaptureFlow> {
         }
       case _Phase.sending:
         return;
-      case _Phase.done || _Phase.failed:
+      case _Phase.done:
+        _closeDone();
+      case _Phase.failed:
         widget.onClose();
     }
   }
@@ -195,29 +203,69 @@ class _CaptureFlowState extends State<_CaptureFlow> {
       widget.onClose();
       return;
     }
-    if (_asking) return;
+    final discard = await _ask(
+      title: s.discardTitle,
+      body: s.discardBody,
+      stay: s.keepEditing,
+      leave: s.discard,
+    );
+    if (discard && mounted) widget.onClose();
+  }
+
+  /// Closes the last screen. Where the link was neither copied nor shared it
+  /// asks first, and says whether the phone kept it.
+  Future<void> _closeDone() async {
+    if (!_linkTaken) {
+      var kept = false;
+      try {
+        final sent = await widget.runtime.sent.list();
+        kept = sent.any((report) => report.link == _result?.link);
+      } on Object {
+        // Not kept, as far as anybody can tell.
+      }
+      if (!mounted) return;
+      final leave =
+          _linkTaken ||
+          await _ask(
+            title: s.closeTitle,
+            body: kept ? s.closeBody : s.closeBodyLost,
+            stay: s.back,
+            leave: s.close,
+          );
+      if (!leave || !mounted) return;
+    }
+    widget.onClose();
+  }
+
+  Future<bool> _ask({
+    required String title,
+    required String body,
+    required String stay,
+    required String leave,
+  }) async {
+    if (_asking) return false;
     _asking = true;
-    final discard = await showDialog<bool>(
+    final left = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: FlowColors.night700,
-        title: Text(s.discardTitle),
-        content: Text(s.discardBody),
+        backgroundColor: FlowTokens.night700,
+        title: Text(title),
+        content: Text(body),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text(s.keepEditing),
+            child: Text(stay),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            style: TextButton.styleFrom(foregroundColor: FlowColors.danger),
-            child: Text(s.discard),
+            style: TextButton.styleFrom(foregroundColor: FlowTokens.danger),
+            child: Text(leave),
           ),
         ],
       ),
     );
     _asking = false;
-    if (discard == true && mounted) widget.onClose();
+    return left ?? false;
   }
 
   Future<void> _send() async {
@@ -288,12 +336,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   };
 
   void _point(Offset spot) {
-    final locate = widget.locate;
-    setState(
-      () => _pointed = locate != null
-          ? locate(spot)
-          : PointedElement(xNorm: spot.dx, yNorm: spot.dy),
-    );
+    setState(() => _pointed = widget.locate(spot));
   }
 
   /// Back to the editor after a failure that sending again cannot fix:
@@ -324,9 +367,11 @@ class _CaptureFlowState extends State<_CaptureFlow> {
           _Phase.done => SafeArea(
             child: DoneStep(
               link: _result!.link,
+              held: _result!.held,
               keyCustodyFailed: _result!.keyCustodyFailed,
               strings: s,
-              onClose: widget.onClose,
+              onTaken: () => _linkTaken = true,
+              onClose: _closeDone,
             ),
           ),
           _Phase.failed => SafeArea(child: _failedView()),
@@ -358,6 +403,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
     strings: s,
     summary: widget.summary,
     light: widget.runtime.performance == null ? null : widget.runtime.light,
+    sent: widget.runtime.sent.list,
     note: _note,
     kind: _kind,
     pointed: _pointed,
@@ -392,8 +438,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
         failure == UploadFailure.quota || failure == UploadFailure.planLimit;
     final canRetry =
         !editAgain &&
-        failure != UploadFailure.quota &&
-        failure != UploadFailure.planLimit &&
+        !heldByPlan &&
         failure != UploadFailure.suspended &&
         failure != UploadFailure.invalidKey;
     // Scrolls: at 200 % text on a small phone the message and its buttons

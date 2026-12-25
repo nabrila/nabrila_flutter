@@ -14,6 +14,7 @@ mixin NabrilaStringGetters {
   String get cancel => string('cancel');
   String get send => string('send');
   String get sending => string('sending');
+  String get linkHeld => string('linkHeld');
   String get linkReady => string('linkReady');
   String get linkCopiedAuto => string('linkCopiedAuto');
   String get linkWarning => string('linkWarning');
@@ -109,6 +110,11 @@ mixin NabrilaStringGetters {
   String get livePowerSave => string('livePowerSave');
   String get liveLowMemory => string('liveLowMemory');
   String get liveDebug => string('liveDebug');
+  String get myReports => string('myReports');
+  String get myReportsHint => string('myReportsHint');
+  String get closeTitle => string('closeTitle');
+  String get closeBody => string('closeBody');
+  String get closeBodyLost => string('closeBodyLost');
 }
 
 const Map<String, Map<String, String>> nabrilaCatalog = {
@@ -127,6 +133,7 @@ const Map<String, String> nabrilaStringsEn = {
   'cancel': 'Cancel',
   'send': 'Send',
   'sending': 'Sending…',
+  'linkHeld': 'Sent. Your team must approve the report before the link opens.',
   'linkReady': 'Report ready',
   'linkCopiedAuto': 'The link is on your clipboard.',
   'linkWarning': 'Anyone with this full link can open the report. Share it only where you trust.',
@@ -225,6 +232,12 @@ const Map<String, String> nabrilaStringsEn = {
   'liveLowMemory': 'The phone is low on memory.',
   'liveDebug':
       'This is a debug build: it runs slower than the app people install.',
+  'myReports': 'My reports',
+  'myReportsHint':
+      'What this phone sent in the last 31 days. The links are kept only here.',
+  'closeTitle': 'Close without the link?',
+  'closeBody': 'You have not copied or shared it. It stays in My reports, only on this phone.',
+  'closeBodyLost': 'You have not copied or shared it, and this phone could not keep it: you will not be able to get it back.',
 };
 
 const Map<String, String> nabrilaStringsEs = {
@@ -237,6 +250,8 @@ const Map<String, String> nabrilaStringsEs = {
   'cancel': 'Cancelar',
   'send': 'Enviar',
   'sending': 'Enviando…',
+  'linkHeld':
+      'Enviado. El enlace se abrirá cuando tu equipo apruebe el reporte.',
   'linkReady': 'Reporte listo',
   'linkCopiedAuto': 'El enlace ya está en tu portapapeles.',
   'linkWarning': 'Quien tenga este enlace completo puede abrir el reporte. Compártelo solo donde confíes.',
@@ -334,6 +349,11 @@ const Map<String, String> nabrilaStringsEs = {
   'livePowerSave': 'El ahorro de batería está activo y eso frena las apps.',
   'liveLowMemory': 'Al teléfono le queda poca memoria.',
   'liveDebug': 'Es una compilación de depuración: va más lenta que la app que instala la gente.',
+  'myReports': 'Mis reportes',
+  'myReportsHint': 'Lo que envió este teléfono en los últimos 31 días. Los enlaces solo están guardados aquí.',
+  'closeTitle': '¿Cerrar sin el enlace?',
+  'closeBody': 'No lo copiaste ni lo compartiste. Queda en Mis reportes, solo en este teléfono.',
+  'closeBodyLost': 'No lo copiaste ni lo compartiste, y este teléfono no pudo guardarlo: no podrás recuperarlo.',
 };
 
 const Map<String, String> nabrilaStringsPt = {
@@ -346,6 +366,7 @@ const Map<String, String> nabrilaStringsPt = {
   'cancel': 'Cancelar',
   'send': 'Enviar',
   'sending': 'Enviando…',
+  'linkHeld': 'Enviado. O link abrirá quando sua equipe aprovar o relatório.',
   'linkReady': 'Relatório pronto',
   'linkCopiedAuto': 'O link já está na sua área de transferência.',
   'linkWarning': 'Quem tiver este link completo pode abrir o relatório. Compartilhe só onde você confia.',
@@ -444,4 +465,9 @@ const Map<String, String> nabrilaStringsPt = {
       'A economia de bateria está ativa, e isso deixa os apps mais lentos.',
   'liveLowMemory': 'O celular está com pouca memória.',
   'liveDebug': 'É uma compilação de depuração: roda mais devagar que o app que as pessoas instalam.',
+  'myReports': 'Meus relatórios',
+  'myReportsHint': 'O que este celular enviou nos últimos 31 dias. Os links ficam guardados só aqui.',
+  'closeTitle': 'Fechar sem o link?',
+  'closeBody': 'Você não copiou nem compartilhou. Ele fica em Meus relatórios, só neste celular.',
+  'closeBodyLost': 'Você não copiou nem compartilhou, e este celular não conseguiu guardá-lo: não será possível recuperá-lo.',
 };

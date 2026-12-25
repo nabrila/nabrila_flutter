@@ -64,10 +64,8 @@ class OutboxDrain {
   /// next waiting report is due.
   void start() {
     _closed = false;
-    _lifecycle ??= AppLifecycleListener(
-      onResume: () => SdkGuard.run('drain.resume', _drainQuietly),
-    );
-    SdkGuard.run('drain.start', _drainQuietly);
+    _lifecycle ??= AppLifecycleListener(onResume: _drainQuietly);
+    _drainQuietly();
   }
 
   /// A drain no one waits for: whatever goes wrong in it stops in the guard.
@@ -111,8 +109,8 @@ class OutboxDrain {
   }
 
   /// [sent] went out while the tester watched: reports the plan held for the
-  /// same app are due now. True when it woke any.
-  Future<bool> wakeHeld(PendingReport sent) async {
+  /// same app are due now.
+  Future<void> wakeHeld(PendingReport sent) async {
     final woke = await plan.wake(sent);
     if (woke) {
       if (_running != null) {
@@ -121,7 +119,6 @@ class OutboxDrain {
         _drainQuietly();
       }
     }
-    return woke;
   }
 
   /// Sends every waiting report that is due, oldest first. A call during a
@@ -227,13 +224,15 @@ class OutboxDrain {
       await pending.markSent(
         id: result.id,
         expiresAt: result.expiresAt,
+        held: result.held,
+        keyStoredOnServer: result.keyStoredOnServer,
         keyPending: result.keyCustodyFailed,
         keyToken: result.keyToken,
         shown: false,
       );
       if (_closed || before != epoch) return true;
       _announce(pending);
-      if (await wakeHeld(pending)) _drainAgain = true;
+      await wakeHeld(pending);
     } on UploadException catch (e) {
       if (before != epoch) return true;
       if (!e.retryable) {
@@ -269,7 +268,8 @@ class OutboxDrain {
           origin: pending.endpoint,
         ),
         expiresAt: pending.expiresAt,
-        keyStoredOnServer: !pending.keyPending,
+        held: pending.held,
+        keyStoredOnServer: pending.keyStoredOnServer,
         keyCustodyFailed: pending.keyPending,
       ),
     ];
@@ -297,7 +297,7 @@ class OutboxDrain {
     if (before != epoch) return;
     switch (outcome) {
       case KeyUpload.stored:
-        await pending.update(keyPending: false);
+        await pending.update(keyPending: false, keyStoredOnServer: true);
       case KeyUpload.refused:
         debugPrint('nabrila: the server refused the key of ${pending.sentId}.');
         await pending.update(keyPending: false);
@@ -321,6 +321,6 @@ class OutboxDrain {
     var wait = next.difference(_clock().toUtc());
     if (wait < const Duration(seconds: 5)) wait = const Duration(seconds: 5);
     if (wait > PendingReport.maxWait) wait = PendingReport.maxWait;
-    _timer = Timer(wait, () => SdkGuard.run('drain.timer', _drainQuietly));
+    _timer = Timer(wait, _drainQuietly);
   }
 }

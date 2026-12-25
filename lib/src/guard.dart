@@ -25,7 +25,6 @@ abstract final class SdkGuard {
   static const int maxInternalErrors = 5;
 
   static int _errors = 0;
-  static String? _reason;
 
   /// True once the SDK is off for this run; scopes listen to it to let go of
   /// the button, the recorder and the drain.
@@ -35,9 +34,6 @@ abstract final class SdkGuard {
 
   /// Internal errors counted in this session.
   static int get errors => _errors;
-
-  /// Why the SDK is off (an internal error count or the remote switch).
-  static String? get reason => _reason;
 
   /// Runs [body] and returns its value, or null when it threw (the error is
   /// counted, never rethrown) or the SDK is off. A [body] that must run to
@@ -88,7 +84,6 @@ abstract final class SdkGuard {
   /// or the server's remote switch. It lasts until the next start.
   static void disable(String why) {
     if (isOff) return;
-    _reason = why;
     _say('nabrila: the SDK is off for this run ($why).');
     off.value = true;
   }
@@ -97,7 +92,6 @@ abstract final class SdkGuard {
   /// Hot Restart or a second start begins with no errors counted.
   static void restart() {
     _errors = 0;
-    _reason = null;
     off.value = false;
   }
 }

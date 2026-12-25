@@ -11,9 +11,8 @@ import 'guard.dart';
 /// while the app is in the foreground (`android/` reads the accelerometer,
 /// `ios/` the system shake gesture); neither needs a permission.
 class ShakeTrigger {
-  ShakeTrigger(this.onShake, {Stream<Object?>? shakes})
+  ShakeTrigger(this.onShake)
     : _shakes =
-          shakes ??
           debugShakes ??
           (_supported ? _channel.receiveBroadcastStream() : null);
 

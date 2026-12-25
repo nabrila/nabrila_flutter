@@ -22,9 +22,9 @@ void main() {
     final rules = <String, Level Function(num)>{
       'answer': PerformanceRules.answer,
       'wait': PerformanceRules.wait,
-      'start': PerformanceRules.start,
     };
-    final levels = fixture['levels']! as Map<String, Object?>;
+    final levels = Map.of(fixture['levels']! as Map<String, Object?>)
+      ..remove('start');
     expect(levels.keys, unorderedEquals(rules.keys));
     levels.forEach((name, cases) {
       for (final [value as num, level] in (cases! as List).cast<List>()) {

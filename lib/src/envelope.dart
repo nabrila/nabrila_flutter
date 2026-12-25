@@ -110,9 +110,6 @@ Future<Uint8List> sealPayload({
   final cipherText = box.cipherText;
   final mac = box.mac.bytes;
   final total = _headerLength + cipherText.length + mac.length;
-  if (total > maxEnvelopeBytes) {
-    throw EnvelopeTooLargeException(total);
-  }
   final cipherEnd = _headerLength + cipherText.length;
   return Uint8List(total)
     ..setRange(0, _headerLength, header)
@@ -141,6 +138,7 @@ Future<SealedReport> sealReport({
   ReplayTake? replay,
   Random? random,
 }) async {
+  final original = manifest;
   var blobs = const <Uint8List>[];
   if (replay != null && replay.frames.isNotEmpty) {
     final budget = maxEnvelopeBytes - replayReserveBytes - (png?.length ?? 0);
@@ -171,7 +169,13 @@ Future<SealedReport> sealReport({
     result = await _sealOffThread(job);
   }
   final tooLarge = result.tooLarge;
-  if (tooLarge != null) throw EnvelopeTooLargeException(tooLarge);
+  if (tooLarge != null) {
+    // The compressed manifest can exceed the reserve. Only the replay is optional.
+    if (blobs.isNotEmpty) {
+      return sealReport(manifest: original, png: png, random: random);
+    }
+    throw EnvelopeTooLargeException(tooLarge);
+  }
   return SealedReport(envelope: result.envelope!, key: key);
 }
 
@@ -318,12 +322,10 @@ Future<({List<Uint8List> blobs, Map<String, Object?> meta})?> _packReplay(
     null => null,
   };
   var video = await replay.video();
-  if (video != null && video.bytes.isEmpty) video = null;
   // Too long for the budget: keep halving to the newest frames.
   while (video != null && video.bytes.length > budget) {
     final fewer = video.frames.length ~/ 2;
     video = fewer < 2 ? null : await replay.video(newest: fewer);
-    if (video != null && video.bytes.isEmpty) video = null;
   }
   // Some encoders (Android's software one, for instance) ignore the quality
   // asked for; a video heavier than its own frames is not worth sending.

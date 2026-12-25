@@ -33,7 +33,18 @@ void main() {
     }
   });
 
+  test('a hostless network path falls back to a redacted relative URL', () {
+    expect(
+      sanitizeHeaders({
+        'Location': ['///x?token=secret#hash'],
+      }),
+      {'location': '///x?token=[REDACTED]'},
+    );
+  });
+
   test('bodies', () {
+    expect(sanitizeBody(null), isNull);
+    expect(sanitizeBody('a' * 20000), hasLength(8000));
     for (final c in group('body')) {
       expect(sanitizeBody(c['in'] as String?), c['out'], reason: '${c['in']}');
     }

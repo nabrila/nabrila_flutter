@@ -38,20 +38,18 @@ MaskShape? coverOf(RenderBox box, RenderBox boundary, Color? surface) {
 List<MaskShape> fieldShapes(
   Element element,
   RenderBox boundary, {
-  Color? surface,
-  bool knownSurface = false,
+  required Color? surface,
 }) {
-  final bg = knownSurface ? surface : surfaceBehind(element);
   RenderEditable? editable;
   if (element is StatefulElement && element.state is EditableTextState) {
     editable = (element.state as EditableTextState).renderEditable;
   }
   final shapes = editable == null
       ? null
-      : editableShapes(editable, boundary, bg);
+      : editableShapes(editable, boundary, surface);
   if (shapes != null) return shapes;
   final box = element.renderObject;
-  final cover = box is RenderBox ? coverOf(box, boundary, bg) : null;
+  final cover = box is RenderBox ? coverOf(box, boundary, surface) : null;
   return cover == null ? const [] : [cover];
 }
 
@@ -60,15 +58,13 @@ List<MaskShape> fieldShapes(
 List<MaskShape> leafShapes(
   Element element,
   RenderBox boundary, {
-  Color? surface,
-  bool knownSurface = false,
+  required Color? surface,
 }) {
-  final bg = knownSurface ? surface : surfaceBehind(element);
   final box = element.renderObject;
   if (box is! RenderBox) return const [];
-  final shapes = _classify(box, boundary, bg);
+  final shapes = _classify(box, boundary, surface);
   if (shapes != null) return shapes;
-  final cover = coverOf(box, boundary, bg);
+  final cover = coverOf(box, boundary, surface);
   return cover == null ? const [] : [cover];
 }
 
@@ -87,8 +83,7 @@ List<MaskShape> maskShapes(
   Element element,
   RenderBox boundary, {
   bool whole = false,
-  Color? surface,
-  bool knownSurface = false,
+  required Color? surface,
   RenderObject? parent,
   Rect? window,
   MaskHeroes? heroes,
@@ -96,7 +91,6 @@ List<MaskShape> maskShapes(
   final mask = element.widget as NabrilaMask;
   final box = element.renderObject;
   if (box is! RenderBox) return const [];
-  final bg = knownSurface ? surface : surfaceBehind(element);
   List<MaskShape>? shapes;
   if (!whole && mask.mode == NabrilaMaskMode.skeleton) {
     try {
@@ -104,7 +98,7 @@ List<MaskShape> maskShapes(
       final all = _walk(
         element,
         boundary,
-        bg,
+        surface,
         parent,
         window,
         shapes,
@@ -118,11 +112,11 @@ List<MaskShape> maskShapes(
   }
   if (shapes != null) return shapes;
   return [
-    ?coverOf(box, boundary, bg)?.through(window),
+    ?coverOf(box, boundary, surface)?.through(window),
     ...paintedShapes(
       element,
       boundary,
-      surface: bg,
+      surface: surface,
       parent: parent,
       window: window,
       heroes: heroes,
@@ -182,7 +176,7 @@ bool _paintsItself(Widget widget, RenderBox object) =>
     // The menu of a control is placed by one as large as the screen.
     !(widget is LayoutBuilder ||
         widget is RepaintBoundary ||
-        _isSafeLeaf(object));
+        _isSafeLayout(object));
 
 /// Collects shapes under [element]. False when something could not be
 /// measured and the whole mask must be covered instead.
@@ -237,7 +231,7 @@ bool _walk(
       final cover = coverOf(object as RenderBox, boundary, here);
       if (cover == null) return false;
       addThrough(seen, cover, out);
-    } else if (!_hasChildren(object) && !_isSafeLeaf(object)) {
+    } else if (!_isSafeLayout(object) && !isMaterialInk(object)) {
       if (object is! RenderBox) return false;
       final cover = coverOf(object, boundary, here);
       if (cover == null) return false;
@@ -275,14 +269,8 @@ bool _paintsOnlyShapes(RenderCustomPaint object) =>
           object.foregroundPainter.runtimeType.toString(),
         ));
 
-bool _hasChildren(RenderObject? object) {
-  var any = false;
-  object?.visitChildren((_) => any = true);
-  return any;
-}
-
-/// Leaf render objects that paint nothing private by themselves.
-bool _isSafeLeaf(RenderObject? object) =>
+/// Layout render objects that paint nothing private by themselves.
+bool _isSafeLayout(RenderObject? object) =>
     object is RenderCustomPaint ||
     object is RenderConstrainedBox ||
     object is RenderLimitedBox ||

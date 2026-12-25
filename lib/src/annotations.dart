@@ -121,12 +121,11 @@ Future<Uint8List?> encodePng(ui.Image image) async {
 }
 
 /// Draws [annotations] over [base] and encodes a PNG. If it is over
-/// [maxBytes] it shrinks the picture by a quarter and tries again.
+/// [maxPngBytes] it shrinks the picture by a quarter and tries again.
 Future<Uint8List?> composeAnnotated(
   ui.Image base,
-  List<Annotation> annotations, {
-  int maxBytes = maxPngBytes,
-}) async {
+  List<Annotation> annotations,
+) async {
   var scale = 1.0;
   Uint8List? bytes;
   while (scale >= 0.3) {
@@ -147,7 +146,7 @@ Future<Uint8List?> composeAnnotated(
     picture.dispose();
     bytes = await encodePng(image);
     image.dispose();
-    if (bytes != null && bytes.length <= maxBytes) return bytes;
+    if (bytes != null && bytes.length <= maxPngBytes) return bytes;
     scale *= 0.75;
   }
   return bytes;

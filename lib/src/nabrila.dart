@@ -178,8 +178,14 @@ class Nabrila {
           outer.handleUncaughtError(error, stack);
           return;
         }
-        final handled = _platformPrevious?.call(error, stack) ?? false;
-        if (!handled) Zone.root.print('Uncaught error: $error\n$stack');
+        final wasInHook = _inHook;
+        _inHook = true;
+        try {
+          final handled = _platformPrevious?.call(error, stack) ?? false;
+          if (!handled) Zone.root.print('Uncaught error: $error\n$stack');
+        } finally {
+          _inHook = wasInHook;
+        }
       },
       zoneSpecification: ZoneSpecification(
         print: (self, parent, zone, line) {

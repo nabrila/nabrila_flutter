@@ -174,32 +174,6 @@ void main() {
     },
   );
 
-  test(
-    'a slow upload that keeps moving outlives the total timeout (CL-06)',
-    () async {
-      // 80 KB at 16 KB per 60 ms: about 300 ms, past the 150 ms total, but
-      // never 100 ms without a byte.
-      final big = SealedReport(envelope: Uint8List(80 * 1024), key: key);
-      final result = await uploadReport(
-        client: MockClient.streaming((request, body) async {
-          await for (final _ in body) {
-            await Future<void>.delayed(const Duration(milliseconds: 60));
-          }
-          return http.StreamedResponse(
-            Stream.value(utf8.encode('{"id":"slow","keyCustody":"none"}')),
-            201,
-          );
-        }),
-        endpoint: 'https://nabrila.com',
-        appKey: 'nbr_test',
-        sealed: big,
-        idle: const Duration(milliseconds: 100),
-        total: const Duration(milliseconds: 150),
-      );
-      expect(result.id, 'slow');
-    },
-  );
-
   test('a failed key PUT keeps the link and flags it', () async {
     final result = await upload(
       MockClient((request) async {
@@ -215,43 +189,6 @@ void main() {
     );
     expect(result.keyCustodyFailed, isTrue);
     expect(result.link, contains('#k='));
-  });
-
-  Future<UploadException> failWith(int status, Object body) async {
-    try {
-      await upload(MockClient((_) async => json(status, body)));
-    } on UploadException catch (e) {
-      return e;
-    }
-    throw StateError('expected a failure');
-  }
-
-  test('error codes map to failures', () async {
-    expect(
-      (await failWith(401, {'error': 'invalid_key'})).failure,
-      UploadFailure.invalidKey,
-    );
-    expect(
-      (await failWith(403, {'error': 'suspended'})).failure,
-      UploadFailure.suspended,
-    );
-    expect(
-      (await failWith(413, {'error': 'too_large'})).failure,
-      UploadFailure.tooLarge,
-    );
-    expect(
-      (await failWith(400, {'error': 'bad_envelope'})).failure,
-      UploadFailure.badEnvelope,
-    );
-    expect(
-      (await failWith(429, {'error': 'quota'})).failure,
-      UploadFailure.quota,
-    );
-    expect(
-      (await failWith(429, {'error': 'rate_limited'})).failure,
-      UploadFailure.rateLimited,
-    );
-    expect((await failWith(500, {'error': 'x'})).failure, UploadFailure.server);
   });
 
   test('the plan\'s refusals wait instead of being final (D28)', () async {

@@ -209,11 +209,10 @@ class NabrilaPluginTest {
 private fun loadVectors() = JSONObject(findVectors().readText()).getJSONArray("vectors")
 
 private fun findVectors(): File {
-  System.getProperty("nabrila.vectors")?.let { return File(it) }
   var dir: File? = File(checkNotNull(System.getProperty("user.dir"))).absoluteFile
   repeat(6) {
     dir?.let { d -> File(d, "test/vectors/vectors.json").takeIf { it.isFile }?.let { return it } }
     dir = dir?.parentFile
   }
-  error("vectors.json not found; set -Dnabrila.vectors")
+  error("vectors.json not found")
 }

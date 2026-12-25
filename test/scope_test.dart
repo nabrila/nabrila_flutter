@@ -11,6 +11,7 @@ import 'package:nabrila/src/native_api.g.dart';
 import 'package:nabrila/src/runtime.dart';
 
 import 'support/open_envelope.dart';
+import 'support/pump_until.dart';
 
 Widget _app() => NabrilaScope(
   child: MaterialApp(
@@ -48,30 +49,18 @@ Future<Directory?> Function() _freshOutbox() {
   return () async => dir;
 }
 
-/// Pumps real time until [done] or [timeout] passes. Time, not a count of
-/// pumps: on a slow runner each pump takes longer, and a send that seals on
-/// another isolate or waits out its quick retries (about 5 s in all) must
-/// not be cut short.
-Future<void> _until(
-  WidgetTester tester,
-  bool Function() done, {
-  Duration timeout = const Duration(seconds: 30),
-}) async {
-  await tester.runAsync(() async {
-    final clock = Stopwatch()..start();
-    while (clock.elapsed < timeout && !done()) {
-      await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    await tester.pump();
-  });
-  await tester.pump();
-}
+// The config the SDK asks for after the first frame is not a report.
+MockClient _reports(Future<http.Response> Function(http.Request) send) =>
+    MockClient(
+      (request) async => request.url.path == '/api/v1/config'
+          ? http.Response('{}', 200)
+          : send(request),
+    );
 
 /// Opens the flow and goes to its second step, where Send is.
 Future<void> _openToSend(WidgetTester tester) async {
   await tester.runAsync(() async => tester.tap(_bug));
-  await _until(tester, () => find.text('Next').evaluate().isNotEmpty);
+  await pumpUntil(tester, () => find.text('Next').evaluate().isNotEmpty);
   await tester.tap(find.text('Next'));
   await tester.pump();
 }
@@ -138,11 +127,7 @@ void main() {
     final requests = <http.Request>[];
     final runtime = NabrilaRuntime(
       appKey: 'nbr_test',
-      client: MockClient((request) async {
-        // The config the SDK asks for after the first frame is not a report.
-        if (request.url.path == '/api/v1/config') {
-          return http.Response('{}', 200);
-        }
+      client: _reports((request) async {
         requests.add(request);
         return http.Response(
           '{"id":"rep1","expiresAt":"x","keyCustody":"none"}',
@@ -168,14 +153,8 @@ void main() {
     final payCenter = tester.getCenter(find.text('Pay now'));
     final screen = tester.getSize(find.byType(MaterialApp).first);
 
-    await tester.runAsync(() async {
-      await tester.tap(_bug);
-      for (var i = 0; i < 20 && find.text('Next').evaluate().isEmpty; i++) {
-        await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      }
-    });
-    await tester.pump();
+    await tester.runAsync(() async => tester.tap(_bug));
+    await pumpUntil(tester, () => find.text('Next').evaluate().isNotEmpty);
     // Step 1 is the screenshot alone: no field of its own, no Send.
     expect(find.byType(TextField), findsOneWidget, reason: "the app's own");
     expect(find.text('Send'), findsNothing);
@@ -229,28 +208,19 @@ void main() {
       ),
     );
     await tester.enterText(find.byType(TextField).last, 'The pay button hangs');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Send'));
-      // Waits for the screen, not for the request: the answer is read, stored in the outbox and
-      // shown a few turns after the request leaves, and a slow CI runner needs those turns.
-      for (
-        var i = 0;
-        i < 100 && find.text('Report ready').evaluate().isEmpty;
-        i++
-      ) {
-        await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      }
-      await tester.pump();
-    });
-    await tester.pump();
+    await tester.runAsync(() async => tester.tap(find.text('Send')));
+    // Wait until the response is stored and visible on screen.
+    await pumpUntil(
+      tester,
+      () => find.text('Report ready').evaluate().isNotEmpty,
+    );
     expect(requests.length, 1);
     expect(requests.single.headers['Authorization'], 'Bearer nbr_test');
     expect(requests.single.bodyBytes.sublist(0, 4), [0x4e, 0x42, 0x52, 0x31]);
     expect(find.text('Report ready'), findsOneWidget);
     // The full link is copied as the screen opens, and never shown (CL-26).
-    await _until(tester, () => copied != null);
-    await _until(
+    await pumpUntil(tester, () => copied != null);
+    await pumpUntil(
       tester,
       () => find.text('The link is on your clipboard.').evaluate().isNotEmpty,
     );
@@ -287,18 +257,11 @@ void main() {
       Nabrila.debugSetRuntime(runtime);
       Nabrila.setContext('env', 'staging');
       await tester.pumpWidget(_app());
-      await tester.runAsync(() async {
-        await tester.tap(_bug);
-        for (
-          var i = 0;
-          i < 20 && find.byType(RawImage).evaluate().isEmpty;
-          i++
-        ) {
-          await tester.pump();
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        }
-      });
-      await tester.pump();
+      await tester.runAsync(() async => tester.tap(_bug));
+      await pumpUntil(
+        tester,
+        () => find.byType(RawImage).evaluate().isNotEmpty,
+      );
       expect(find.byType(RawImage), findsOneWidget);
       // A point marked, every kind picked and the sheet opened: the longest
       // texts of the flow, all on screen, in both steps.
@@ -330,11 +293,7 @@ void main() {
     final runtime = NabrilaRuntime(
       appKey: 'nbr_test',
       clock: () => now,
-      client: MockClient((request) async {
-        // The config the SDK asks for after the first frame is not a report.
-        if (request.url.path == '/api/v1/config') {
-          return http.Response('{}', 200);
-        }
+      client: _reports((request) async {
         posts++;
         if (down) throw const SocketException('Network is unreachable');
         return http.Response(
@@ -350,7 +309,7 @@ void main() {
     await _openToSend(tester);
     await tester.runAsync(() async => tester.tap(find.text('Send')));
     // Three quick attempts, one and three seconds apart.
-    await _until(
+    await pumpUntil(
       tester,
       () => find.textContaining('saved on this phone').evaluate().isNotEmpty,
     );
@@ -363,7 +322,7 @@ void main() {
     down = false;
     now = now.add(const Duration(minutes: 1));
     await tester.runAsync(() async => tester.tap(find.text('Close')));
-    await _until(
+    await pumpUntil(
       tester,
       () => find.text('A saved report was sent.').evaluate().isNotEmpty,
     );
@@ -372,6 +331,31 @@ void main() {
       runtime.delivery.delivered.value.single.link,
       contains('/r/rep9#k='),
     );
+    final phone = tester.binding.defaultBinaryMessenger;
+    final copy = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.nabrila.NabrilaNativeApi.copySensitive',
+      NabrilaNativeApi.pigeonChannelCodec,
+    );
+    phone.setMockDecodedMessageHandler<Object?>(
+      copy,
+      (_) async => <Object?>[false],
+    );
+    addTearDown(() => phone.setMockDecodedMessageHandler(copy, null));
+    var attempts = 0;
+    phone.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        attempts++;
+        throw PlatformException(code: 'denied');
+      }
+      return null;
+    });
+    addTearDown(
+      () => phone.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.tap(find.bySemanticsLabel('Copy link'));
+    await tester.pump();
+    expect(attempts, 1);
+    expect(tester.takeException(), isNull);
     await tester.tap(find.bySemanticsLabel('Close'));
     await tester.pump();
     expect(find.text('A saved report was sent.'), findsNothing);
@@ -385,11 +369,7 @@ void main() {
     var posts = 0;
     final runtime = NabrilaRuntime(
       appKey: 'nbr_test',
-      client: MockClient((request) async {
-        // The config the SDK asks for after the first frame is not a report.
-        if (request.url.path == '/api/v1/config') {
-          return http.Response('{}', 200);
-        }
+      client: _reports((request) async {
         posts++;
         return http.Response(
           '{"id":"rep1","expiresAt":"x","keyCustody":"none"}',
@@ -406,7 +386,10 @@ void main() {
       await tester.tap(send);
       await tester.tap(send, warnIfMissed: false);
     });
-    await _until(tester, () => find.text('Report ready').evaluate().isNotEmpty);
+    await pumpUntil(
+      tester,
+      () => find.text('Report ready').evaluate().isNotEmpty,
+    );
     expect(find.text('Report ready'), findsOneWidget);
     expect(posts, 1);
     runtime.delivery.dispose();
@@ -418,11 +401,7 @@ void main() {
     var posts = 0;
     final runtime = NabrilaRuntime(
       appKey: 'nbr_test',
-      client: MockClient((request) async {
-        // The config the SDK asks for after the first frame is not a report.
-        if (request.url.path == '/api/v1/config') {
-          return http.Response('{}', 200);
-        }
+      client: _reports((request) async {
         posts++;
         return http.Response('{"error":"too_large"}', 413);
       }),
@@ -432,7 +411,7 @@ void main() {
     await tester.pumpWidget(_app());
     await _openToSend(tester);
     await tester.runAsync(() async => tester.tap(find.text('Send')));
-    await _until(
+    await pumpUntil(
       tester,
       () => find.text('Back to editing').evaluate().isNotEmpty,
     );

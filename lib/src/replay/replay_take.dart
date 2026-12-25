@@ -122,11 +122,7 @@ const double aspectTolerance = 0.02;
 
 /// Whether [f] is a JPEG with the orientation and aspect ratio of [last].
 bool _sameShape(ReplayFrame f, ReplayFrame last) {
-  if (f.format != 'jpeg' ||
-      f.width <= 0 ||
-      f.height <= 0 ||
-      last.width <= 0 ||
-      last.height <= 0) {
+  if (f.format != 'jpeg' || f.width <= 0 || f.height <= 0) {
     return false;
   }
   if ((f.width > f.height) != (last.width > last.height)) return false;

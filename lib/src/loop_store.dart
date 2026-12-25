@@ -1,9 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'envelope.dart';
+import 'file_store.dart';
+
+/// A report this phone sent, with the link that opens it.
+typedef SentReport = ({String id, DateTime sentAt, String link});
+
 /// `loop/sent.json`: the reports this phone sent, each with its id and key.
 /// Every read-modify-write runs one at a time.
-class LoopStore {
+class LoopStore with SerialStore {
   LoopStore({required this._storageDir, required this._clock});
 
   final Future<Directory?> Function() _storageDir;
@@ -11,14 +17,6 @@ class LoopStore {
 
   static const int maxReports = 50;
   static const Duration maxAge = Duration(days: 31);
-
-  Future<void> _last = Future.value();
-
-  Future<T> serial<T>(Future<T> Function() work) {
-    final run = _last.then((_) => work());
-    _last = run.then<void>((_) {}, onError: (_) {});
-    return run;
-  }
 
   Future<File?> file() async {
     final dir = await _storageDir();
@@ -32,13 +30,6 @@ class LoopStore {
     } on Object {
       return {};
     }
-  }
-
-  Future<void> write(File file, Map<String, Object?> state) async {
-    await file.parent.create(recursive: true);
-    final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(jsonEncode(state), flush: true);
-    await tmp.rename(file.path);
   }
 
   Map<String, Map<String, Object?>> reports(Map<String, Object?> state) {
@@ -71,7 +62,33 @@ class LoopStore {
         'expiresAt': expiresAt,
       };
     state['reports'] = prune(all);
-    await write(file, state);
+    await writeAtomic(file, jsonEncode(state));
+  });
+
+  /// What can still be opened, newest first. The links are put together here:
+  /// nothing is asked of the server and the key does not leave the phone.
+  Future<List<SentReport>> list() => serial(() async {
+    final file = await this.file();
+    if (file == null) return const [];
+    final found = <SentReport>[];
+    for (final MapEntry(key: id, :value) in prune(
+      reports(await read(file)),
+    ).entries) {
+      try {
+        found.add((
+          id: id,
+          sentAt: DateTime.parse(value['sentAt']! as String),
+          link: buildShareLink(
+            id: id,
+            key: base64Decode(value['key']! as String),
+            origin: value['endpoint']! as String,
+          ),
+        ));
+      } on Object {
+        // A damaged entry hides itself, not the others.
+      }
+    }
+    return found;
   });
 
   /// Drops what is too old or expired and keeps the newest [maxReports].

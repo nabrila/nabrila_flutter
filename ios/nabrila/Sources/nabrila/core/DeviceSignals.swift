@@ -1,14 +1,12 @@
 import Foundation
-#if canImport(os)
 import os
-#endif
 
 /// Reads `Signals` from the system. Every read is best effort: a failure answers "fine".
 enum DeviceSignals {
   /// Below this much memory left to the app it counts as low.
   static let lowMemoryBytes = 150 * 1024 * 1024
 
-  static func read(directory: URL) -> Signals {
+  static func read() -> Signals {
     let info = ProcessInfo.processInfo
     var signals = Signals()
     signals.powerSave = info.isLowPowerModeEnabled
@@ -20,11 +18,14 @@ enum DeviceSignals {
     @unknown default: signals.thermal = 0
     }
     #if os(iOS)
-    if #available(iOS 13.0, *) {
-      let available = os_proc_available_memory()
-      signals.lowMemory = available > 0 && available < lowMemoryBytes
-    }
+    let available = os_proc_available_memory()
+    signals.lowMemory = available > 0 && available < lowMemoryBytes
     #endif
+    return signals
+  }
+
+  static func read(directory: URL) -> Signals {
+    var signals = read()
     signals.freeDiskBytes = freeDiskBytes(directory: directory)
     return signals
   }

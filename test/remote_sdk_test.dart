@@ -196,7 +196,7 @@ void main() {
       expect(Nabrila.isEnabled, isFalse);
       expect(uploads, 0);
       expect(asked, hasLength(1), reason: 'fetched once, in the background');
-      expect(saved.name, isNotEmpty);
+      expect(File('${dir.path}/${saved.name}.nbr').existsSync(), isTrue);
       expect(
         dir.listSync().length,
         files,

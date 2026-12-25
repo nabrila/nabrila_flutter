@@ -38,6 +38,11 @@ String? fieldLabel(Widget widget) {
   return trimmed == null || trimmed.isEmpty ? null : trimmed;
 }
 
+/// Material paints the ink of its descendants behind their layout.
+bool isMaterialInk(Object? object) =>
+    object is material.MaterialInkController ||
+    object is bundled.MaterialInkController;
+
 /// Material pieces every button is built from: their names tell nothing.
 bool isMaterialPlumbing(Widget widget) =>
     widget is material.InkResponse ||

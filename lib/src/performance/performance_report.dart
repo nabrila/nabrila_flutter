@@ -131,6 +131,3 @@ List<Object?> _phone(
 
 int _ms(int micros) => (micros / 1000).round();
 int _mb(int bytes) => (bytes / (1024 * 1024)).round();
-
-/// Names of [SlowPart] as the report spells them; the viewer reads the same.
-const List<String> slowPartNames = ['build', 'raster', 'busy'];

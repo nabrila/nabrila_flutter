@@ -96,7 +96,7 @@ String sanitizeUrl(Uri uri) {
     port: uri.hasPort ? uri.port : null,
   ).toString();
   // Built by hand: `Uri(path:)` would escape the brackets of the marker.
-  final base = '$origin${uri.path.split('/').map(_redactSegment).join('/')}';
+  final base = '$origin${uri.path.split('/').map(redactPathSegment).join('/')}';
   return query == null ? base : '$base?$query';
 }
 
@@ -127,9 +127,7 @@ bool _looksLikeSecret(String text) {
 /// A path segment that is a credential or a person, not a route: a JWT
 /// (`/reset/eyJ…`), a long mixed token (reset links, API keys) or an email.
 /// `/api/v1/users/42/orders` and `/orders/<uuid>` stay as they are (SOL #3).
-String redactPathSegment(String segment) => _redactSegment(segment);
-
-String _redactSegment(String segment) {
+String redactPathSegment(String segment) {
   String text;
   try {
     text = Uri.decodeComponent(segment);
@@ -139,38 +137,31 @@ String _redactSegment(String segment) {
   return _looksLikeSecret(text) ? redacted : segment;
 }
 
+String _decodeQuery(String raw) {
+  try {
+    return Uri.decodeQueryComponent(raw);
+  } on Object {
+    return raw;
+  }
+}
+
 /// `name=value` with the value redacted when the name is sensitive or the
 /// value carries PII/credentials. A name that is not valid percent-encoding
 /// is judged as written.
 String _redactPair(String pair, {bool query = false}) {
   final eq = pair.indexOf('=');
   if (eq < 0) {
-    String decoded;
-    try {
-      decoded = Uri.decodeQueryComponent(pair);
-    } on Object {
-      decoded = pair;
-    }
+    final decoded = _decodeQuery(pair);
     return _looksLikeSecret(decoded) ? redacted : pair;
   }
   final raw = pair.substring(0, eq);
-  String name;
-  try {
-    name = Uri.decodeQueryComponent(raw);
-  } on Object {
-    name = raw;
-  }
+  final name = _decodeQuery(raw);
   final sensitive =
       isSensitiveName(name) ||
       (query && _sensitiveQueryNames.contains(name.toLowerCase()));
   if (sensitive) return '$raw=$redacted';
   final rawValue = pair.substring(eq + 1);
-  String value;
-  try {
-    value = Uri.decodeQueryComponent(rawValue);
-  } on Object {
-    value = rawValue;
-  }
+  final value = _decodeQuery(rawValue);
   return _looksLikeSecret(value) ? '$raw=$redacted' : pair;
 }
 
@@ -194,37 +185,20 @@ Map<String, String> sanitizeHeaders(Map<String, Iterable<String>> headers) {
 
 String _sanitizeUrlText(String value) {
   final trimmed = value.trim();
-  if (trimmed.startsWith('//')) {
-    const prefix = 'https:';
+  const dummy = 'https://nabrila.invalid';
+  final prefixes = trimmed.startsWith('/')
+      ? [if (trimmed.startsWith('//')) 'https:', dummy]
+      : const [''];
+  for (final prefix in prefixes) {
     final uri = Uri.tryParse('$prefix$trimmed');
-    if (uri != null && uri.host.isNotEmpty) {
-      try {
-        return sanitizeUrl(uri).substring(prefix.length);
-      } on Object {
-        return redactText(value);
-      }
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) continue;
+    try {
+      return sanitizeUrl(uri).substring(prefix.length);
+    } on Object {
+      break;
     }
   }
-  if (trimmed.startsWith('/')) {
-    const dummy = 'https://nabrila.invalid';
-    final uri = Uri.tryParse('$dummy$trimmed');
-    if (uri != null) {
-      try {
-        return sanitizeUrl(uri).substring(dummy.length);
-      } on Object {
-        return redactText(value);
-      }
-    }
-  }
-  final uri = Uri.tryParse(trimmed);
-  if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-    return redactText(value);
-  }
-  try {
-    return sanitizeUrl(uri);
-  } on Object {
-    return redactText(value);
-  }
+  return redactText(value);
 }
 
 /// Preview of a body with sensitive JSON keys and form fields redacted.
@@ -320,7 +294,14 @@ String _redactedHead(String text, _BodyShape shape, bool clipped) {
     final out = _redactShape(text.substring(0, end), shape, true);
     if (out.length >= _maxBodyPreview + _cutSlack) return out;
   }
-  return _redactShape(text, shape, clipped);
+  // The HTTP wrapper may have stopped at 64 KiB, even inside a UTF-8 character.
+  final possiblyCut =
+      clipped ||
+      text.length >= 65535 ||
+      (text.length >= 21844 && utf8.encode(text).length >= 65532);
+  if (!possiblyCut) return _redactShape(text, shape, false);
+  final end = _safeCut(text, text.length, form: shape == _BodyShape.form);
+  return _redactShape(text.substring(0, end) + redacted, shape, true);
 }
 
 /// Characters no JWT, email or credential holds: a text can be cut after one.
@@ -372,20 +353,11 @@ int _scanBrokenJsonValueEnd(String text, int start) {
   }
   if (first == 0x7b /* { */ || first == 0x5b /* [ */ ) {
     var depth = 0;
-    var inString = false;
-    var escaped = false;
     for (var q = start; q < n; q++) {
       final c = text.codeUnitAt(q);
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (c == 0x5c /* \ */ ) {
-          escaped = true;
-        } else if (c == 0x22 /* " */ ) {
-          inString = false;
-        }
-      } else if (c == 0x22 /* " */ ) {
-        inString = true;
+      if (c == 0x22 /* " */ ) {
+        q = _scanJsonStringEnd(text, q);
+        if (q < 0) return n;
       } else if (c == 0x7b /* { */ || c == 0x5b /* [ */ ) {
         depth++;
       } else if (c == 0x7d /* } */ || c == 0x5d /* ] */ ) {
@@ -646,6 +618,12 @@ String _redactPairs(String text, bool truncated) {
         while (valEnd < n && !_isBareStop(text.codeUnitAt(valEnd))) {
           valEnd++;
         }
+      }
+    } else if (name.toLowerCase().endsWith('authorization')) {
+      // A credential can include spaces and comma-separated parameters.
+      valEnd = valStart;
+      while (valEnd < n && text[valEnd] != '\r' && text[valEnd] != '\n') {
+        valEnd++;
       }
     } else if (_isOpener(text.codeUnitAt(valStart))) {
       valEnd = _scanNestedEnd(text, valStart, depth);

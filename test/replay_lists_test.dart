@@ -1,4 +1,3 @@
-// ignore_for_file: implementation_imports
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nabrila/nabrila.dart';

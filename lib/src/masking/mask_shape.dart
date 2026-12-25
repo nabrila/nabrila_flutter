@@ -5,12 +5,6 @@ import 'package:flutter/painting.dart';
 
 import '../flow_tokens.g.dart';
 
-/// Neutral block on light surfaces.
-const Color lightPlaceholder = FlowTokens.maskLightPlaceholder;
-
-/// Neutral block on dark surfaces.
-const Color darkPlaceholder = FlowTokens.maskDarkPlaceholder;
-
 /// One opaque shape that hides private content, in the boundary's logical
 /// pixels. The screenshot and the replay paint the same shapes.
 ///
@@ -73,8 +67,8 @@ Rect _wholePixels(Rect r, double scale) => Rect.fromLTRB(
 /// Neutral color for placeholders over [surface].
 Color placeholderOn(Color? surface) =>
     (surface ?? FlowTokens.maskLightSurface).computeLuminance() < 0.4
-    ? darkPlaceholder
-    : lightPlaceholder;
+    ? FlowTokens.maskDarkPlaceholder
+    : FlowTokens.maskLightPlaceholder;
 
 /// Paints [shapes] on [canvas]. [scale] turns logical pixels into the
 /// picture's pixels; every shape grows outward to whole pixels so it never

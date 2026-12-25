@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nabrila/nabrila.dart';
@@ -208,7 +207,6 @@ void main() {
 
   testWidgets('a person turns it on from the report', (tester) async {
     await start(tester, on: false);
-    final ValueListenable<bool> light = NabrilaRuntime.current!.light;
     await tester.runAsync(() async {
       await tester.tap(find.byIcon(Icons.bug_report_outlined));
       for (var i = 0; i < 100; i++) {
@@ -229,7 +227,7 @@ void main() {
       await tester.tap(choice);
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    expect(light.value, isTrue);
+    expect(NabrilaRuntime.current!.light.value, isTrue);
     await tester.pumpAndSettle();
   });
 

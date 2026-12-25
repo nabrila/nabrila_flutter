@@ -23,23 +23,6 @@ const int _maxTextLayers = 48;
 /// finger is not kept: it goes over what was typed).
 typedef TapTarget = ({String? hint, bool masked, bool field});
 
-/// Works out what a tap touched, as a short text. Returns null when nothing
-/// useful can be said, and always null inside a [NabrilaMask]. A text field is
-/// named by the words its developer wrote for it (its label or placeholder,
-/// see [fieldLabel]), or "TextField" without them: the typed value is never
-/// read.
-///
-/// Release builds can minify widget type names, so a type fallback may look
-/// like `Xa`; labels from `Semantics`, `Text` and tooltips are always exact.
-///
-/// With [typeFallback] false it only returns real text (a label, a tooltip,
-/// a visible text), never a widget type name.
-String? resolveTapHint(
-  Element root,
-  List<RenderObject> hitPath, {
-  bool typeFallback = true,
-}) => resolveTap(root, hitPath, typeFallback: typeFallback).hint;
-
 /// What walking the elements under a tap found: the element that owns each
 /// render object of the hit path, whether any of them is inside a
 /// [NabrilaMask], and whether any is inside a text field (with the words of the
@@ -51,7 +34,17 @@ typedef TapScan = ({
   String? label,
 });
 
-/// [resolveTapHint], also telling whether the tap was inside a mask.
+/// Works out what a tap touched, as a short text. The hint is null when nothing
+/// useful can be said, and always null inside a [NabrilaMask]. A text field is
+/// named by the words its developer wrote for it (its label or placeholder,
+/// see [fieldLabel]), or "TextField" without them: the typed value is never
+/// read.
+///
+/// Release builds can minify widget type names, so a type fallback may look
+/// like `Xa`; labels from `Semantics`, `Text` and tooltips are always exact.
+///
+/// With [typeFallback] false it only returns real text (a label, a tooltip,
+/// a visible text), never a widget type name.
 TapTarget resolveTap(
   Element root,
   List<RenderObject> hitPath, {
@@ -199,15 +192,13 @@ bool _isProtected(Widget widget) =>
     if (label == null && _isActionable(widget)) {
       label = firstText(ancestor);
       // `IconButton` says more than the `RawGestureDetector` inside it.
-      if (actionable == null &&
-          _isNamedWidget(widget) &&
-          !_isPlumbing(widget)) {
-        actionable = _typeName(widget);
+      if (actionable == null && isNamedWidget(widget) && !_isPlumbing(widget)) {
+        actionable = widgetTypeName(widget);
       }
     }
     if (label == null &&
         fallback == null &&
-        _isNamedWidget(widget) &&
+        isNamedWidget(widget) &&
         !_isPlumbing(widget) &&
         !_isFrameworkInternal(widget)) {
       // Nothing with a name of its own between the tap and what holds the
@@ -215,7 +206,7 @@ bool _isProtected(Widget widget) =>
       if (widget is Navigator || widget is Overlay) {
         internal = true;
       } else if (!_isHelper(widget)) {
-        fallback = _typeName(widget);
+        fallback = widgetTypeName(widget);
       }
     }
     steps++;
@@ -249,13 +240,13 @@ const Set<String> _frameworkInternals = {
   'SlideTransition',
 };
 
-bool _isBarrier(Widget widget) => switch (_typeName(widget)) {
+bool _isBarrier(Widget widget) => switch (widgetTypeName(widget)) {
   'ModalBarrier' || 'AnimatedModalBarrier' || 'Scrim' => true,
   _ => false,
 };
 
 bool _isFrameworkInternal(Widget widget) =>
-    _frameworkInternals.contains(_typeName(widget));
+    _frameworkInternals.contains(widgetTypeName(widget));
 
 /// Widgets every button and every list is built from: their names tell
 /// nothing.
@@ -282,7 +273,7 @@ bool _isPlumbing(Widget widget) =>
 /// bare spot of theirs is named after the app's own widget around them
 /// (`PlanCard`, not the `Container` in it): that is what leads to the code.
 bool _isHelper(Widget widget) {
-  final name = _typeName(widget);
+  final name = widgetTypeName(widget);
   return _helpers.contains(name) || _helperEnding.hasMatch(name);
 }
 
@@ -353,7 +344,7 @@ const Set<String> _helpers = {
 };
 
 /// `Foo<Bar>` → `Foo`.
-String _typeName(Widget widget) {
+String widgetTypeName(Widget widget) {
   final name = widget.runtimeType.toString();
   final generic = name.indexOf('<');
   return generic > 0 ? name.substring(0, generic) : name;
@@ -362,7 +353,7 @@ String _typeName(Widget widget) {
 bool _isActionable(Widget widget) =>
     isMaterialTapTarget(widget) || isInkResponse(widget);
 
-bool _isNamedWidget(Widget widget) =>
+bool isNamedWidget(Widget widget) =>
     (widget is StatelessWidget || widget is StatefulWidget) &&
     !widget.runtimeType.toString().startsWith('_');
 

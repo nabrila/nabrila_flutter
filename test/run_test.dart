@@ -10,6 +10,15 @@ import 'package:nabrila/src/annotations.dart';
 import 'package:nabrila/src/capture.dart';
 import 'package:nabrila/src/runtime.dart';
 
+void _restoreHooksAfterTest() {
+  final originalFlutter = FlutterError.onError;
+  final originalPlatform = PlatformDispatcher.instance.onError;
+  addTearDown(() {
+    FlutterError.onError = originalFlutter;
+    PlatformDispatcher.instance.onError = originalPlatform;
+  });
+}
+
 void main() {
   tearDown(() => Nabrila.debugSetRuntime(null));
 
@@ -24,8 +33,7 @@ void main() {
   testWidgets('run with enabled true captures print and chains error hooks', (
     tester,
   ) async {
-    final originalFlutter = FlutterError.onError;
-    final originalPlatform = PlatformDispatcher.instance.onError;
+    _restoreHooksAfterTest();
     final seenByFlutter = <String>[];
     final seenByPlatform = <Object>[];
     FlutterError.onError = (details) =>
@@ -34,10 +42,6 @@ void main() {
       seenByPlatform.add(error);
       return true;
     };
-    addTearDown(() {
-      FlutterError.onError = originalFlutter;
-      PlatformDispatcher.instance.onError = originalPlatform;
-    });
 
     Nabrila.run(
       appKey: 'nbr_x',
@@ -67,15 +71,42 @@ void main() {
     expect(errors.length, 2);
   });
 
+  testWidgets('a chained platform hook records a root zone error once', (
+    tester,
+  ) async {
+    _restoreHooksAfterTest();
+    final dispatcher = PlatformDispatcher.instance;
+    var called = 0;
+    dispatcher.onError = (error, stack) {
+      called++;
+      return true;
+    };
+    late Zone sdk;
+    Zone.root.run(
+      () => Nabrila.run(
+        appKey: 'nbr_x',
+        enabled: true,
+        app: () {
+          final previous = dispatcher.onError!;
+          dispatcher.onError = (error, stack) => previous(error, stack);
+          sdk = Zone.current;
+        },
+      ),
+    );
+    sdk.handleUncaughtError(StateError('root error'), StackTrace.empty);
+    expect(called, 1);
+    expect(
+      NabrilaRuntime.current!.buffer.toJson().where(
+        (e) => e['level'] == 'error',
+      ),
+      hasLength(1),
+    );
+  });
+
   testWidgets('an uncaught error reaches the app zone once (Astra #31)', (
     tester,
   ) async {
-    final originalFlutter = FlutterError.onError;
-    final originalPlatform = PlatformDispatcher.instance.onError;
-    addTearDown(() {
-      FlutterError.onError = originalFlutter;
-      PlatformDispatcher.instance.onError = originalPlatform;
-    });
+    _restoreHooksAfterTest();
     final caught = <Object>[];
     runZonedGuarded(
       () => Nabrila.run(
@@ -96,12 +127,7 @@ void main() {
   testWidgets('binding and app share the SDK zone; onError gets errors once', (
     tester,
   ) async {
-    final originalFlutter = FlutterError.onError;
-    final originalPlatform = PlatformDispatcher.instance.onError;
-    addTearDown(() {
-      FlutterError.onError = originalFlutter;
-      PlatformDispatcher.instance.onError = originalPlatform;
-    });
+    _restoreHooksAfterTest();
     Zone? bindingZone;
     Zone? appZone;
     final caughtOutside = <Object>[];
@@ -167,12 +193,7 @@ void main() {
   testWidgets('an app that sets FlutterError.onError is chained (CL-23)', (
     tester,
   ) async {
-    final originalFlutter = FlutterError.onError;
-    final originalPlatform = PlatformDispatcher.instance.onError;
-    addTearDown(() {
-      FlutterError.onError = originalFlutter;
-      PlatformDispatcher.instance.onError = originalPlatform;
-    });
+    _restoreHooksAfterTest();
     final seenByApp = <String>[];
     // The test framework's own handler would fail the test.
     FlutterError.onError = (_) {};

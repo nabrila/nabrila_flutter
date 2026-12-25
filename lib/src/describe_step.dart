@@ -6,9 +6,12 @@ import 'annotations.dart';
 import 'capture.dart';
 import 'element_locator.dart';
 import 'flow_style.dart';
+import 'flow_tokens.g.dart';
 import 'guard.dart';
 import 'l10n.dart';
+import 'loop_store.dart';
 import 'manifest.dart';
+import 'my_reports.dart';
 import 'performance/light_switch.dart';
 import 'report_details.dart';
 
@@ -33,6 +36,7 @@ class DescribeStep extends StatefulWidget {
     required this.onSend,
     this.pointed,
     this.light,
+    this.sent,
   });
 
   final ScreenCapture capture;
@@ -51,6 +55,9 @@ class DescribeStep extends StatefulWidget {
 
   /// Shows how the app runs, live; null when the SDK does not measure it.
   final LightSwitch? light;
+
+  /// The reports this phone sent before.
+  final Future<List<SentReport>> Function()? sent;
 
   @override
   State<DescribeStep> createState() => _DescribeStepState();
@@ -178,19 +185,19 @@ class _DescribeStepState extends State<DescribeStep> {
                   decoration: InputDecoration(
                     hintText: s.notePlaceholder,
                     filled: true,
-                    fillColor: FlowColors.night800,
+                    fillColor: FlowTokens.night800,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: FlowColors.night500),
+                      borderSide: const BorderSide(color: FlowTokens.night500),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: FlowColors.night500),
+                      borderSide: const BorderSide(color: FlowTokens.night500),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
                       borderSide: const BorderSide(
-                        color: FlowColors.accent,
+                        color: FlowTokens.accent,
                         width: 1.5,
                       ),
                     ),
@@ -203,6 +210,8 @@ class _DescribeStepState extends State<DescribeStep> {
                     padding: const EdgeInsets.only(top: 12),
                     child: _LightChoice(strings: s, light: light),
                   ),
+                if (widget.sent case final sent?)
+                  MyReportsButton(strings: s, load: sent),
               ],
             ),
           ),
@@ -248,7 +257,7 @@ class _LightChoice extends StatelessWidget {
       subtitle: Text(
         strings.liveShowHint,
         style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(color: FlowColors.textSoft),
+            ?.copyWith(color: FlowTokens.textSoft),
       ),
     ),
   );
@@ -296,11 +305,11 @@ class _Thumbnail extends StatelessWidget {
                   child: IgnorePointer(
                     child: CircleAvatar(
                       radius: 12,
-                      backgroundColor: FlowColors.accent,
+                      backgroundColor: FlowTokens.accent,
                       child: Icon(
                         Icons.edit_outlined,
                         size: 14,
-                        color: FlowColors.ink,
+                        color: FlowTokens.ink,
                       ),
                     ),
                   ),
@@ -325,12 +334,12 @@ class _SentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final soft = Theme.of(context).textTheme.bodyMedium
-        ?.copyWith(color: FlowColors.textSoft);
+        ?.copyWith(color: FlowTokens.textSoft);
     return Material(
-      color: FlowColors.night800,
+      color: FlowTokens.night800,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: FlowColors.night600),
+        side: const BorderSide(color: FlowTokens.night600),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -355,7 +364,7 @@ class _SentCard extends StatelessWidget {
                     child: Text(
                       '${strings.seeDetails} ›',
                       textAlign: TextAlign.end,
-                      style: const TextStyle(color: FlowColors.accent),
+                      style: const TextStyle(color: FlowTokens.accent),
                     ),
                   ),
                 ],
@@ -363,7 +372,7 @@ class _SentCard extends StatelessWidget {
               const SizedBox(height: 6),
               for (final (icon, line) in summary.glance(strings))
                 _line(icon, line, soft),
-              const Divider(height: 16, color: FlowColors.night600),
+              const Divider(height: 16, color: FlowTokens.night600),
               _line(Icons.lock_outline, strings.sendsEncrypted, soft),
             ],
           ),
@@ -377,7 +386,7 @@ class _SentCard extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 18, color: FlowColors.accent),
+        Icon(icon, size: 18, color: FlowTokens.accent),
         const SizedBox(width: 10),
         Expanded(child: Text(text, style: style)),
       ],

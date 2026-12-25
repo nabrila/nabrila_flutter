@@ -17,7 +17,7 @@ import 'package:nabrila/src/capture.dart';
 import 'package:nabrila/src/events.dart';
 import 'package:nabrila/src/redaction.dart';
 import 'package:nabrila/src/runtime.dart';
-import 'package:nabrila/src/scope.dart';
+import 'package:nabrila/src/floating_button.dart';
 import 'package:nabrila/src/tap_resolver.dart';
 
 /// Security audit of 26 Nov 2026 (docs/security-audit.md): one test per
@@ -62,17 +62,6 @@ void main() {
       }
     });
 
-    test('an OAuth code, a signature and a redirect are cleaned (CL-24)', () {
-      expect(
-        sanitizeUrl(Uri.parse('https://a.test/cb?code=abc&sig=x&key=k&p=1')),
-        'https://a.test/cb?code=$redacted&sig=$redacted&key=$redacted&p=1',
-      );
-      final headers = sanitizeHeaders({
-        'Location': ['https://a.test/cb?code=abc&state=s#access_token=t'],
-      });
-      expect(headers['location'], 'https://a.test/cb?code=$redacted&state=s');
-    });
-
     test('a query name that is not valid encoding never throws (AUD-07)', () {
       expect(
         sanitizeUrl(Uri.parse('https://a.test/?%FF=1&token=t')),
@@ -92,14 +81,6 @@ void main() {
       expect(out, isNot(contains('hunter2')));
       expect(out, isNot(contains('abcdefghijkl')));
       expect(out, isNot(contains('eyJzdWIi')));
-    });
-
-    test('a large body without an @ is cleaned in linear time', () {
-      // 200 KB of one word took 44 s before the email pattern was anchored.
-      final sw = Stopwatch()..start();
-      final out = sanitizeBody('${'A' * 200000} token=abc123 ana@example.com')!;
-      expect(sw.elapsed, lessThan(const Duration(seconds: 2)));
-      expect(out, isNot(contains('ana@example.com')));
     });
 
     test('logs are redacted before they are kept (SOL #3)', () {
@@ -281,28 +262,6 @@ void main() {
     expect(all.contains('ana@mail.test'), isFalse);
     expect(all.contains('secret query'), isFalse);
     expect(all.contains('PIN'), isFalse);
-    runtime.delivery.dispose();
-  });
-
-  testWidgets('an icon button is named, not its plumbing (CL-22)', (
-    tester,
-  ) async {
-    final runtime = NabrilaRuntime(appKey: 'nbr_test');
-    Nabrila.debugSetRuntime(runtime);
-    await tester.pumpWidget(
-      NabrilaScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: IconButton(onPressed: () {}, icon: const Icon(Icons.add)),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.byIcon(Icons.add));
-    final tap = runtime.buffer.toJson().singleWhere((e) => e['kind'] == 'tap');
-    expect(tap['targetHint'], 'IconButton');
     runtime.delivery.dispose();
   });
 

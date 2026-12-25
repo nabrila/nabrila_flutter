@@ -243,14 +243,6 @@ void main() {
       expect(withJitter(base, _Fixed(1)), const Duration(seconds: 12));
     });
 
-    test('a real random stays inside the band', () {
-      final random = Random(7);
-      for (var i = 0; i < 200; i++) {
-        final wait = withJitter(const Duration(seconds: 30), random);
-        expect(wait.inMilliseconds, inInclusiveRange(24000, 36000));
-      }
-    });
-
     test('the quick retries of a send are jittered', () async {
       final slept = <Duration>[];
       final dir = Directory.systemTemp.createTempSync('nabrila-jitter-test');
@@ -308,14 +300,20 @@ void main() {
   });
 
   group('the start waits for the first frame', () {
-    testWidgets('no config, no drain and no replay before it', (tester) async {
+    testWidgets('the first config read waits until after build', (
+      tester,
+    ) async {
       final asked = <String>[];
-      var askedBeforeFirstFrame = -1;
+      var reads = 0;
+      var readsDuringBuild = -1;
       final dir = Directory.systemTemp.createTempSync('nabrila-start-test');
       addTearDown(() => dir.deleteSync(recursive: true));
       final runtime = NabrilaRuntime(
         appKey: 'nbr_test',
-        storageDir: () async => dir,
+        storageDir: () async {
+          reads++;
+          return dir;
+        },
         client: MockClient((request) async {
           asked.add(request.url.path);
           return http.Response('{}', 200);
@@ -330,13 +328,14 @@ void main() {
           child: Builder(
             builder: (context) {
               // The app's first build, in the first frame.
-              askedBeforeFirstFrame = asked.length;
+              readsDuringBuild = reads;
               return const SizedBox();
             },
           ),
         ),
       );
-      expect(askedBeforeFirstFrame, 0);
+      expect(readsDuringBuild, 0);
+      expect(reads, greaterThan(0));
       await tester.runAsync(() async {
         for (var i = 0; i < 40 && asked.isEmpty; i++) {
           await tester.pump();

@@ -63,6 +63,18 @@ void main() {
     });
   }
 
+  test('a clipped email never enters a preview after a long secret', () {
+    for (final limit in [65536, maxParsedBody]) {
+      final body =
+          '{"token":"${'q' * (limit - 28)}","mail":"ana.perez@example.com"}';
+      final preview = sanitizeBody(
+        limit == 65536 ? body.substring(0, limit) : body,
+      );
+      expect(preview, contains(redacted));
+      expect(preview, isNot(contains('ana.pere')));
+    }
+  });
+
   test('a quoted value longer than the window is redacted to its end', () {
     final text = 'password="${'open sesame ' * 2000}"';
     expect(redactHead(text, _log), 'password="$redacted"$redacted');

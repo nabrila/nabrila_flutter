@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -6,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nabrila/nabrila.dart';
 import 'package:nabrila/src/envelope.dart';
 import 'package:nabrila/src/replay/replay_codec.dart';
+import 'package:nabrila/src/replay/replay_governor.dart';
 import 'package:nabrila/src/replay/replay_masks.dart';
 import 'package:nabrila/src/replay/replay_recorder.dart';
 
@@ -53,19 +56,13 @@ Future<Uint8List> _rgba(Uint8List png) async {
   final codec = await ui.instantiateImageCodec(png);
   final frame = await codec.getNextFrame();
   final data = await frame.image.toByteData();
-  final width = frame.image.width;
   frame.image.dispose();
-  return Uint8List.fromList([width, ...data!.buffer.asUint8List()]);
+  return data!.buffer.asUint8List();
 }
 
-Color _pixel(Uint8List rgbaWithWidth, int width, int x, int y) {
-  final i = 1 + (y * width + x) * 4;
-  return Color.fromARGB(
-    rgbaWithWidth[i + 3],
-    rgbaWithWidth[i],
-    rgbaWithWidth[i + 1],
-    rgbaWithWidth[i + 2],
-  );
+Color _pixel(Uint8List rgba, int width, int x, int y) {
+  final i = (y * width + x) * 4;
+  return Color.fromARGB(rgba[i + 3], rgba[i], rgba[i + 1], rgba[i + 2]);
 }
 
 void main() {
@@ -159,6 +156,36 @@ void main() {
     expect(kept.map((e) => e.bytes.length), [40, 30]);
   });
 
+  test(
+    'a large manifest only drops the replay, never the screenshot',
+    () async {
+      final random = Random(42);
+      final text = base64Encode(
+        List.generate(130000, (_) => random.nextInt(256)),
+      );
+      final at = DateTime.utc(2026);
+      final sealed = await sealReport(
+        manifest: {'schemaVersion': 1, 'note': text},
+        png: Uint8List.fromList([7]),
+        replay: ReplayTake(
+          frames: [
+            ReplayFrame(
+              at: at,
+              bytes: Uint8List(maxEnvelopeBytes - replayReserveBytes - 1),
+              format: 'png',
+              width: 412,
+              height: 915,
+            ),
+          ],
+          origin: at,
+        ),
+      );
+      final opened = await openEnvelope(sealed.envelope, sealed.key);
+      expect(opened.manifest, {'schemaVersion': 1, 'note': text});
+      expect(opened.png, [7]);
+    },
+  );
+
   test('without the native encoder the report carries single frames', () async {
     final origin = DateTime.utc(2026, 11, 26, 14);
     final screenshot = Uint8List.fromList(List.filled(10, 7));
@@ -251,14 +278,11 @@ void main() {
   ) async {
     final boundary = GlobalKey();
     await _pushTop(tester, boundary);
-    final recorder = ReplayRecorder();
+    final recorder = ReplayRecorder(codec: _PowerSavingCodec());
 
     await tester.runAsync(() async {
-      // The first pictures find out the size this machine keeps up with.
-      for (var i = 0; i < 4; i++) {
-        await recorder.debugCaptureNow(() => boundary.currentContext);
-      }
-      recorder.clear();
+      // Keep the same scale even if a capture runs slowly on this machine.
+      await recorder.readSignals();
       await recorder.debugCaptureNow(() => boundary.currentContext);
       // The same screen again is dropped: it would only repeat a picture.
       await recorder.debugCaptureNow(() => boundary.currentContext);
@@ -513,6 +537,11 @@ void main() {
     expect((replay['frames']! as List), hasLength(2));
     expect(replay['format'], 'mp4');
   });
+}
+
+class _PowerSavingCodec extends ReplayCodec {
+  @override
+  Future<Signals> signals() async => const Signals(powerSave: true);
 }
 
 class _FakeCodec extends ReplayCodec {

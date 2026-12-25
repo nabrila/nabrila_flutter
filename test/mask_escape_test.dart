@@ -17,22 +17,6 @@ import 'support/replay_rig.dart';
 
 const _green = Color(0xFF00FF00);
 
-/// Keeps every picture as it is handed over, to look at it.
-class _Album extends FakePhone {
-  final List<Uint8List> pages = [];
-
-  @override
-  Future<Uint8List?> jpeg(
-    Uint8List rgba,
-    int width,
-    int height, {
-    int quality = 60,
-  }) {
-    pages.add(Uint8List.fromList(rgba));
-    return super.jpeg(rgba, width, height, quality: quality);
-  }
-}
-
 int _greenIn(Uint8List rgba) {
   var seen = 0;
   for (var i = 0; i < rgba.length; i += 4) {
@@ -49,7 +33,7 @@ bool _blank(Uint8List rgba) {
 
 void main() {
   late ReplayRig rig;
-  late _Album album;
+  late Album album;
   late ui.Image secret;
 
   setUpAll(() async {
@@ -67,7 +51,7 @@ void main() {
   );
 
   Future<void> open(WidgetTester tester, Widget body) async {
-    album = _Album();
+    album = Album();
     await (rig = ReplayRig(tester)).open(
       Scaffold(body: body),
       phone: album,
@@ -130,8 +114,12 @@ void main() {
   Future<void> expectHidden(WidgetTester tester, {bool whole = false}) async {
     expect(await onScreen(tester), greaterThan(0), reason: 'it is on view');
     expect(await inScreenshot(tester), (green: 0, blank: whole));
-    expect(album.pages.map(_greenIn), everyElement(0));
-    expect(album.pages.where(_blank), isEmpty, reason: 'the rest is seen');
+    expect(album.pages.map((page) => _greenIn(page.pixels)), everyElement(0));
+    expect(
+      album.pages.where((page) => _blank(page.pixels)),
+      isEmpty,
+      reason: 'the rest is seen',
+    );
     for (final tap in rig.taps()) {
       expect(tap['targetHint'], isNull);
       expect(tap['xNorm'], isNull);

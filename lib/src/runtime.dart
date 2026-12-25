@@ -56,7 +56,7 @@ class NabrilaRuntime {
     this.keepKeyOnDevice = false,
   }) : endpoint = _trimSlash(endpoint),
        client = client ?? debugClientFactory?.call() ?? sdkHttpClient(),
-       _clock = clock ?? _MonotonicClock().now,
+       _clock = clock ?? DateTime.now,
        _wallClock = clock ?? DateTime.now;
 
   static NabrilaRuntime? _current;
@@ -85,8 +85,7 @@ class NabrilaRuntime {
   /// says the plan keeps it (`Nabrila.run(keepKeyOnDevice: true)`).
   final bool keepKeyOnDevice;
 
-  /// Time of events and replay frames. It never jumps when the phone's
-  /// clock is changed, so a tap and the frame that shows it stay in order.
+  /// Wall time includes time asleep. Clamp backward jumps to keep events ordered.
   final DateTime Function() _clock;
 
   /// Time of retries, which outlive the app and are kept on disk.
@@ -172,7 +171,13 @@ class NabrilaRuntime {
   /// Route name set by the navigator observer, if the app uses it.
   String? activeRoute;
 
-  DateTime now() => _clock();
+  DateTime? _lastEvent;
+  DateTime now() {
+    final value = _clock();
+    final last = _lastEvent;
+    if (last != null && value.isBefore(last)) return last;
+    return _lastEvent = value;
+  }
 
   void setContext(String key, Object? value) => putContext(context, key, value);
 
@@ -225,11 +230,23 @@ class NabrilaRuntime {
       yNorm: yNorm,
       targetHint: targetHint,
     );
+    _backUntil = null;
     buffer.add(tap);
     // The replay keeps the screen as it was pressed, but never a masked key.
     replay?.interaction(tap: xNorm != null);
     return tap;
   }
+
+  /// Until when a change of screen is the doing of the phone's back button.
+  DateTime? _backUntil;
+
+  /// The phone's back button was pressed: what it does shows at once.
+  void backPressed() =>
+      _backUntil = now().add(const Duration(milliseconds: 500));
+
+  /// The phone's back gesture began. The screen leaves when the finger does,
+  /// and whoever moves the screen is the only one told of it.
+  void backStarted() => _backUntil = now().add(const Duration(seconds: 5));
 
   /// [painted]: the screen is already on view.
   void recordNavigation({
@@ -242,9 +259,13 @@ class NabrilaRuntime {
     activeRoute = to;
     replay?.interaction();
     performance?.screen(to, painted: painted);
+    final at = now();
+    final back = _backUntil;
+    _backUntil = null;
     buffer.add(
       RecordedEvent.navigation(
-        at: now(),
+        at: at,
+        system: back != null && !at.isAfter(back),
         action: action,
         fromRoute: fromRoute == null ? null : routeName(fromRoute),
         toRoute: to,
@@ -433,13 +454,4 @@ class ConsoleFilter {
     final trimmed = line.trim();
     return trimmed.length >= 10 && trimmed.replaceAll('═', '').isEmpty;
   }
-}
-
-/// The wall time when it was made plus a stopwatch: steady even when the
-/// phone's clock is moved.
-class _MonotonicClock {
-  final DateTime _base = DateTime.now();
-  final Stopwatch _watch = Stopwatch()..start();
-
-  DateTime now() => _base.add(_watch.elapsed);
 }

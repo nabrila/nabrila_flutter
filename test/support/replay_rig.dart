@@ -1,4 +1,3 @@
-// ignore_for_file: implementation_imports
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -211,5 +210,21 @@ class LookingPhone extends FakePhone {
   }) async {
     looked++;
     return Uint8List(4)..buffer.asByteData().setInt32(0, Object.hashAll(rgba));
+  }
+}
+
+/// Keeps every picture as it is handed over, to look at it.
+class Album extends FakePhone {
+  final List<({Uint8List pixels, int width})> pages = [];
+
+  @override
+  Future<Uint8List?> jpeg(
+    Uint8List rgba,
+    int width,
+    int height, {
+    int quality = 60,
+  }) {
+    pages.add((pixels: Uint8List.fromList(rgba), width: width));
+    return super.jpeg(rgba, width, height, quality: quality);
   }
 }

@@ -1,0 +1,206 @@
+{
+  "about": [
+    "When each SDK takes the pictures of a replay (T-70). The three recorders run these same sequences: replay_pace_sequences_test.dart (Flutter, the real recorder), PaceSequencesTest.kt (Android) and PaceSequencesTests.swift (iOS). The other packages link to this file, and their public mirrors get a copy of it.",
+    "Times are in ms. At 0 a picture has just been taken. The app keeps drawing something new, so there is always something to picture. A tap is a finger that touches and leaves at once; a scroll is a list that moves at a steady speed, in parts of its own box per second.",
+    "'pictures' is what every platform takes, worked out by hand from the rules in docs/architecture.md (section 3.18); 'except' says where one differs and why. 'slackMs' is how far a runner may be: by default 10 for Flutter (it draws every 10 ms) and 0 for the others."
+  ],
+  "frameIntervalMs": 1000,
+  "phones": {
+    "fine": 1000,
+    "strained": 4000
+  },
+  "iosCopyMs": 5,
+  "sequences": [
+    {
+      "name": "nothing happens",
+      "phone": "fine",
+      "untilMs": 3500,
+      "pictures": [1000, 2000, 3000]
+    },
+    {
+      "name": "nothing happens on a phone that struggles",
+      "phone": "strained",
+      "untilMs": 8500,
+      "pictures": [4000, 8000]
+    },
+    {
+      "name": "a tap takes one at once and brings two seconds of pictures every 400 ms",
+      "phone": "fine",
+      "untilMs": 5000,
+      "taps": [2300],
+      "pictures": [1000, 2000, 2300, 2700, 3100, 3500, 3900, 4900],
+      "except": {
+        "ios": {
+          "pictures": [1000, 2000, 2600, 3600, 4600],
+          "why": "UIKit takes no bursts: every picture copies the window on the main thread. The picture of a tap waits 300 ms after the finger leaves, for what the tap changed to be on screen (ReplayPace.swift)."
+        }
+      }
+    },
+    {
+      "name": "a tap right after a picture waits the shortest gap",
+      "phone": "fine",
+      "untilMs": 1400,
+      "taps": [1040],
+      "pictures": [1000, 1100],
+      "except": {
+        "ios": {
+          "pictures": [1000, 1340],
+          "why": "UIKit takes no bursts: every picture copies the window on the main thread. The picture of a tap waits 300 ms after the finger leaves, for what the tap changed to be on screen (ReplayPace.swift)."
+        }
+      }
+    },
+    {
+      "name": "a tap on a phone that struggles takes one picture and no burst",
+      "phone": "strained",
+      "untilMs": 8700,
+      "taps": [4300],
+      "pictures": [4000, 4300, 8300],
+      "except": {
+        "ios": {
+          "pictures": [4000, 4600, 8600],
+          "why": "UIKit takes no bursts: every picture copies the window on the main thread. The picture of a tap waits 300 ms after the finger leaves, for what the tap changed to be on screen (ReplayPace.swift)."
+        }
+      }
+    },
+    {
+      "name": "an answer of the network is pictured 80 ms later",
+      "phone": "fine",
+      "untilMs": 3500,
+      "answers": [2320],
+      "pictures": [1000, 2000, 2400, 3400]
+    },
+    {
+      "name": "a phone that struggles pictures an answer 300 ms after the last one",
+      "phone": "strained",
+      "untilMs": 8500,
+      "answers": [4120],
+      "pictures": [4000, 4300, 8300]
+    },
+    {
+      "name": "answers that keep coming are pictured every 400 ms",
+      "phone": "fine",
+      "untilMs": 5500,
+      "answers": [
+        2320, 2420, 2520, 2620, 2720, 2820, 2920, 3020, 3120, 3220, 3320, 3420, 3520, 3620, 3720,
+        3820, 3920, 4020
+      ],
+      "pictures": [1000, 2000, 2400, 2800, 3200, 3600, 4000, 4400, 5400]
+    },
+    {
+      "name": "answers that never leave 80 ms of quiet at a check",
+      "phone": "fine",
+      "untilMs": 5500,
+      "answers": [
+        2350, 2450, 2550, 2650, 2750, 2850, 2950, 3050, 3150, 3250, 3350, 3450, 3550, 3650, 3750,
+        3850, 3950, 4050
+      ],
+      "pictures": [1000, 2000, 2430, 2830, 3230, 3630, 4030, 4430, 5430],
+      "except": {
+        "flutter": {
+          "pictures": [1000, 2000, 3000, 4000, 4200, 5200],
+          "why": "Flutter only looks every 100 ms and keeps the newest answer alone: one younger than 80 ms at each look is never news, so these are pictured once per interval until they stop. React Native asks for the exact instant. architecture.md says Flutter takes at most one a second here."
+        }
+      }
+    },
+    {
+      "name": "an answer while a list moves waits for the list",
+      "phone": "fine",
+      "untilMs": 4800,
+      "answers": [2320],
+      "scrolls": [
+        {
+          "fromMs": 2100,
+          "ms": 1500,
+          "boxesPerSecond": 0.1
+        }
+      ],
+      "pictures": [1000, 2000, 3000, 3700, 4700],
+      "slackMs": {
+        "ios": 2
+      },
+      "except": {
+        "ios": {
+          "pictures": [1000, 2000, 2400, 3400, 3700, 4700],
+          "why": "The pace of UIKit does not ask whether a list moves before it pictures an answer (newsInMs in ReplayPace.swift)."
+        }
+      }
+    },
+    {
+      "name": "a list is pictured every 0.6 of its box",
+      "phone": "fine",
+      "untilMs": 5600,
+      "scrolls": [
+        {
+          "fromMs": 2200,
+          "ms": 2200,
+          "boxesPerSecond": 0.96
+        }
+      ],
+      "pictures": [1000, 2000, 2825, 3450, 4075, 4500, 5500],
+      "slackMs": {
+        "flutter": 45,
+        "android": 2,
+        "ios": 3
+      }
+    },
+    {
+      "name": "a fling is pictured no closer than the shortest gap of a list",
+      "phone": "fine",
+      "untilMs": 4500,
+      "scrolls": [
+        {
+          "fromMs": 2200,
+          "ms": 1100,
+          "boxesPerSecond": 3.1
+        }
+      ],
+      "pictures": [1000, 2000, 2394, 2594, 2794, 2994, 3194, 3400, 4400],
+      "slackMs": {
+        "flutter": 20,
+        "android": 1,
+        "ios": 2
+      },
+      "except": {
+        "android": {
+          "pictures": [1000, 2000, 2394, 2644, 2894, 3144, 3400, 4400],
+          "why": "Android keeps 250 ms between two pictures of a moving list; Flutter and iOS keep 200 ms. No reason is written for it, and changing it needs a measurement on a device."
+        }
+      }
+    },
+    {
+      "name": "a phone that struggles pictures a list every 0.85 of its box, three in a row",
+      "phone": "strained",
+      "untilMs": 9600,
+      "scrolls": [
+        {
+          "fromMs": 4200,
+          "ms": 1100,
+          "boxesPerSecond": 3.1
+        }
+      ],
+      "pictures": [4000, 4475, 4775, 5075, 5475, 9475],
+      "slackMs": {
+        "flutter": 40,
+        "android": 1,
+        "ios": 2
+      }
+    },
+    {
+      "name": "the picture whose time came on a slow list does not count as one nobody could guess",
+      "phone": "strained",
+      "untilMs": 5600,
+      "answers": [4520, 4920, 5320],
+      "scrolls": [
+        {
+          "fromMs": 100,
+          "ms": 4100,
+          "boxesPerSecond": 0.1
+        }
+      ],
+      "pictures": [4000, 4300, 4600, 5000, 5400],
+      "slackMs": {
+        "ios": 2
+      }
+    }
+  ]
+}

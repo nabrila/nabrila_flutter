@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../file_store.dart';
 import '../guard.dart';
 import 'replay_governor.dart';
 
@@ -13,6 +14,7 @@ class PaceStore {
 
   final Future<Directory?> Function() _storageDir;
   Pace? _kept;
+  Future<void> _last = Future.value();
 
   Future<File?> _file() async {
     final dir = await _storageDir();
@@ -37,17 +39,16 @@ class PaceStore {
   }
 
   /// Writes [pace] when it is not what the disk already has.
-  Future<void> save(Pace pace) => SdkGuard.runAsync('replay.pace', () async {
-    if (pace == _kept) return;
-    final file = await _file();
-    if (file == null) return;
-    await file.parent.create(recursive: true);
-    final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(
-      jsonEncode({'v': 1, 'step': pace.step, 'patience': pace.patience}),
-      flush: true,
-    );
-    await tmp.rename(file.path);
-    _kept = pace;
-  });
+  Future<void> save(Pace pace) => _last = _last.then(
+    (_) => SdkGuard.runAsync<void>('replay.pace', () async {
+      if (pace == _kept) return;
+      final file = await _file();
+      if (file == null) return;
+      await writeAtomic(
+        file,
+        jsonEncode({'v': 1, 'step': pace.step, 'patience': pace.patience}),
+      );
+      _kept = pace;
+    }),
+  );
 }

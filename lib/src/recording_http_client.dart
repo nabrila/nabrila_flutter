@@ -50,7 +50,7 @@ class RecordingHttpClient implements HttpClient {
   }
 
   static Uri _url(String host, int port, String path) =>
-      Uri(scheme: 'http', host: host, port: port).resolve(path);
+      Uri(scheme: 'http', host: host, port: port, path: path);
 
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) =>

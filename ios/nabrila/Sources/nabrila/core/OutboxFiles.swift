@@ -16,6 +16,10 @@ struct OutboxFiles {
   /// Application Support (never purged by the system, unlike Caches or tmp),
   /// excluded from backups. Nil when the system will not give the folder.
   static func inAppSupport() -> OutboxFiles? {
+    appSupportFolder(folder).map { OutboxFiles(directory: $0) }
+  }
+
+  static func appSupportFolder(_ folder: String) -> URL? {
     guard
       var url = try? FileManager.default.url(
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -40,14 +44,18 @@ struct OutboxFiles {
     } catch {
       return nil
     }
-    return OutboxFiles(directory: url)
+    return url
   }
 
   /// Writes `bytes` as `name` in one step; replaces what was there.
   func write(_ name: String, _ bytes: Data) throws {
-    let target = try file(name)
+    try Self.writeAtomically(bytes, to: file(name))
+  }
+
+  static func writeAtomically(_ bytes: Data, to target: URL) throws {
+    let directory = target.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let temp = directory.appendingPathComponent(name + Self.tempSuffix)
+    let temp = directory.appendingPathComponent(target.lastPathComponent + Self.tempSuffix)
     do {
       #if os(iOS)
         try bytes.write(to: temp, options: .completeFileProtectionUntilFirstUserAuthentication)

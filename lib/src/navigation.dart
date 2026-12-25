@@ -40,13 +40,11 @@ class NabrilaNavigatorObserver extends NavigatorObserver {
     return type.startsWith('_') ? null : type;
   }
 
-  static String? _label(Route<dynamic>? route) =>
-      route == null ? null : _named(route) ?? _typeName(route);
-
   /// The name a screen is recorded with: its route name without the query
   /// or the fragment, else its route type; null for an unnamed route of a
   /// private type.
-  static String? labelOf(Route<dynamic> route) => _label(route);
+  static String? labelOf(Route<dynamic>? route) =>
+      route == null ? null : _named(route) ?? _typeName(route);
 
   void _record(String action, String? from, String? to) {
     final runtime = NabrilaRuntime.current;
@@ -68,14 +66,14 @@ class NabrilaNavigatorObserver extends NavigatorObserver {
       if (previousRoute != null && current != null) {
         _covered[previousRoute] = current;
       }
-      _record('push', current ?? _label(previousRoute), _label(route));
+      _record('push', current ?? labelOf(previousRoute), labelOf(route));
     });
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     SdkGuard.run('navigator.didPop', () {
-      final from = _label(route);
+      final from = labelOf(route);
       if (from == null) return;
       final to = previousRoute == null
           ? null
@@ -88,10 +86,10 @@ class NabrilaNavigatorObserver extends NavigatorObserver {
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
-      SdkGuard.run(
-        'navigator.didReplace',
-        () => _record('replace', _label(oldRoute), _label(newRoute)),
-      );
+      SdkGuard.run('navigator.didReplace', () {
+        if (newRoute?.navigator != null && !newRoute!.isCurrent) return;
+        _record('replace', labelOf(oldRoute), labelOf(newRoute));
+      });
 
   // didRemove is left out: a route removed from below never changes what
   // is on screen, and go_router removes the old page right after pushing

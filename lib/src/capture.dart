@@ -21,13 +21,11 @@ class ScreenCapture {
     required this.image,
     required this.png,
     required this.logicalSize,
-    required this.pixelRatio,
   });
 
   final ui.Image image;
   final Uint8List png;
   final Size logicalSize;
-  final double pixelRatio;
 
   void dispose() => image.dispose();
 }
@@ -60,49 +58,42 @@ Future<ScreenCapture?> captureBoundary(
     maxImageSide / math.max(logical.width, logical.height),
   );
 
-  {
-    SchedulerBinding.instance.scheduleFrame();
-    await SchedulerBinding.instance.endOfFrame;
-    while (true) {
-      // A page transition can show an old picture of the screen that is not
-      // where the masks were measured (CL-04): wait for it to end.
-      if (root != null && !await _settled(root, boundary, touches)) {
-        return _hidden(logical, ratio, hiddenLabel);
-      }
-      // Shapes and native view rects are measured together in the same frame
-      // as `toImage`, with no `await` between, or they would not match.
-      var fields = const <MaskShape>[];
-      var native = const <Rect>[];
-      try {
-        if (root != null) {
-          final scan = scanMasks(root, boundary, touches: touches);
-          fields = scan.shapes;
-          native = scan.native;
-        }
-      } on Object {
-        // A field that cannot be placed would be exported in the clear.
-        return _hidden(logical, ratio, hiddenLabel);
-      }
-      var image = await boundary.toImage(pixelRatio: ratio);
-      if (native.isNotEmpty || fields.isNotEmpty) {
-        image = await _marked(image, native, ratio, nativeLabel, fields);
-      }
-      final png = await encodePng(image);
-      if (png == null) {
-        image.dispose();
-        return null;
-      }
-      if (png.length <= maxPngBytes || ratio <= 0.3) {
-        return ScreenCapture(
-          image: image,
-          png: png,
-          logicalSize: logical,
-          pixelRatio: ratio,
-        );
-      }
-      image.dispose();
-      ratio *= 0.75;
+  SchedulerBinding.instance.scheduleFrame();
+  await SchedulerBinding.instance.endOfFrame;
+  while (true) {
+    // A page transition can show an old picture of the screen that is not
+    // where the masks were measured (CL-04): wait for it to end.
+    if (root != null && !await _settled(root, boundary, touches)) {
+      return _hidden(logical, ratio, hiddenLabel);
     }
+    // Shapes and native view rects are measured together in the same frame
+    // as `toImage`, with no `await` between, or they would not match.
+    var fields = const <MaskShape>[];
+    var native = const <Rect>[];
+    try {
+      if (root != null) {
+        final scan = scanMasks(root, boundary, touches: touches);
+        fields = scan.shapes;
+        native = scan.native;
+      }
+    } on Object {
+      // A field that cannot be placed would be exported in the clear.
+      return _hidden(logical, ratio, hiddenLabel);
+    }
+    var image = await boundary.toImage(pixelRatio: ratio);
+    if (native.isNotEmpty || fields.isNotEmpty) {
+      image = await _marked(image, native, ratio, nativeLabel, fields);
+    }
+    final png = await encodePng(image);
+    if (png == null) {
+      image.dispose();
+      return null;
+    }
+    if (png.length <= maxPngBytes || ratio <= 0.3) {
+      return ScreenCapture(image: image, png: png, logicalSize: logical);
+    }
+    image.dispose();
+    ratio *= 0.75;
   }
 }
 
@@ -130,12 +121,7 @@ Future<ScreenCapture?> _hidden(
     image.dispose();
     return null;
   }
-  return ScreenCapture(
-    image: image,
-    png: png,
-    logicalSize: logical,
-    pixelRatio: ratio,
-  );
+  return ScreenCapture(image: image, png: png, logicalSize: logical);
 }
 
 /// Frames to wait for a snapshot transition to end (about half a second).

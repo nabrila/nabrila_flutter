@@ -159,17 +159,7 @@ class NabrilaPlugin : FlutterPlugin, NabrilaNativeApi {
 
   // A link with the report key: Android 13+ keeps it out of the clipboard
   // preview and the keyboard's suggestions.
-  override suspend fun copySensitive(text: String): Boolean = copyLink(text)
-
-  // iOS needs time granted to finish an upload in the background; Android
-  // keeps a backgrounded app running.
-  override suspend fun beginBackground(): Long? = null
-
-  override fun endBackground(task: Long) {}
-
-  override suspend fun debugShake(): Boolean = false
-
-  private fun copyLink(text: String): Boolean {
+  override suspend fun copySensitive(text: String): Boolean {
     return try {
       val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
       val clip = ClipData.newPlainText("Nabrila", text)
@@ -184,6 +174,15 @@ class NabrilaPlugin : FlutterPlugin, NabrilaNativeApi {
       false
     }
   }
+
+  // iOS needs time granted to finish an upload in the background; Android
+  // keeps a backgrounded app running.
+  override suspend fun beginBackground(): Long? = null
+
+  override fun endBackground(task: Long) {}
+
+  override suspend fun debugShake(): Boolean = false
+
 }
 
 internal interface ShakeHandle {

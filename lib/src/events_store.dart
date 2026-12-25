@@ -3,13 +3,14 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'events.dart';
+import 'file_store.dart';
 
 /// Keeps the last events on disk while the app is in the background, so a
 /// report made after the system killed the app still carries what led up to
 /// it (T-53). Events are redacted when they are recorded; the file lives in
 /// the app's private folder, never backed up, and is deleted with
 /// `Nabrila.clearSession` and by a build with `enabled: false`.
-class EventsStore {
+class EventsStore with SerialStore {
   EventsStore(this._storageDir, {DateTime Function()? clock})
     : _clock = clock ?? DateTime.now;
 
@@ -22,17 +23,10 @@ class EventsStore {
 
   /// Bumped by [delete]; a save that began before it never writes.
   int _generation = 0;
-  Future<void> _last = Future<void>.value();
 
   Future<File?> _file() async {
     final dir = await _storageDir();
     return dir == null ? null : File('${dir.path}/session/events.json');
-  }
-
-  Future<T> _serial<T>(Future<T> Function() work) {
-    final run = _last.then((_) => work());
-    _last = run.then<void>((_) {}, onError: (_) {});
-    return run;
   }
 
   /// Writes [events] (at most [maxEvents], the newest) off the UI thread:
@@ -48,22 +42,19 @@ class EventsStore {
       'savedAt': _clock().toUtc().toIso8601String(),
       'events': [for (final e in kept) e.toStored()],
     };
-    return _serial(() async {
+    return serial(() async {
       if (generation != _generation) return;
       final file = await _file();
       if (file == null) return;
       final text = await _encodeOff(payload);
       if (generation != _generation) return;
-      await file.parent.create(recursive: true);
-      final tmp = File('${file.path}.tmp');
-      await tmp.writeAsString(text, flush: true);
-      await tmp.rename(file.path);
+      await writeAtomic(file, text);
     });
   }
 
   /// The events of the last save, oldest first; empty when there is none, it
   /// is older than [maxAge] or it is broken. Never throws.
-  Future<List<RecordedEvent>> load() => _serial(() async {
+  Future<List<RecordedEvent>> load() => serial(() async {
     try {
       final file = await _file();
       if (file == null || !await file.exists()) return const <RecordedEvent>[];
@@ -78,10 +69,7 @@ class EventsStore {
       }
       final stored = json['events'];
       if (stored is! List) return const <RecordedEvent>[];
-      final events = [for (final e in stored) ?RecordedEvent.fromStored(e)];
-      return events.length > maxEvents
-          ? events.sublist(events.length - maxEvents)
-          : events;
+      return [for (final e in stored) ?RecordedEvent.fromStored(e)];
     } on Object {
       return const <RecordedEvent>[];
     }
@@ -90,7 +78,7 @@ class EventsStore {
   /// Deletes the file, and stops a save that is still on its way.
   Future<void> delete() {
     _generation++;
-    return _serial(() async {
+    return serial(() async {
       try {
         final file = await _file();
         if (file != null && await file.exists()) await file.delete();

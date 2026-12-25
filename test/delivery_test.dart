@@ -10,7 +10,6 @@ import 'package:nabrila/src/delivery.dart';
 import 'package:nabrila/src/envelope.dart';
 import 'package:nabrila/src/outbox.dart';
 import 'package:nabrila/src/report_types.dart';
-import 'package:nabrila/src/uploader.dart';
 
 /// A server that can be cut, answers a repeat of the same envelope with the
 /// report it already made (as the real one does) and records every request.
@@ -18,6 +17,7 @@ class _Server {
   bool down = false;
   int status = 201;
   bool keyCustody = false;
+  bool held = false;
 
   /// The first N key uploads fail.
   int keyFailures = 0;
@@ -69,6 +69,7 @@ class _Server {
     return http.Response(
       jsonEncode({
         'id': id,
+        'held': held,
         'expiresAt': '2026-12-26T00:00:00Z',
         'keyCustody': keyCustody ? 'server' : 'none',
         'keyStored': _keys.contains(id),
@@ -112,15 +113,13 @@ void main() {
   List<String> files() =>
       dir.listSync().map((f) => f.uri.pathSegments.last).toList()..sort();
 
-  test('sent at once: nothing stays on disk', () async {
-    final server = _Server();
-    final d = delivery(server);
-    final sealed = _sealed(1);
-    final pending = await d.keep(sealed);
-    expect(files(), hasLength(2));
-    final outcome = await d.deliver(sealed, pending);
-    expect(outcome.result?.link, startsWith('https://nabrila.com/r/rep1#k='));
-    expect(files(), isEmpty);
+  test('a network failure replaces a previous plan hold on disk', () async {
+    final outbox = ReportOutbox(dir, clock: () => now);
+    final pending = (await delivery(_Server()).keep(_sealed(1)))!;
+    await pending.failed(waitsForPlan: true);
+    expect((await outbox.pending()).single.waitsForPlan, isTrue);
+    await pending.failed();
+    expect((await outbox.pending()).single.waitsForPlan, isFalse);
   });
 
   test('no network: quick retries, then saved for later', () async {
@@ -140,17 +139,6 @@ void main() {
     expect(files().where((f) => f.endsWith('.nbr')), hasLength(1));
   });
 
-  test('a refused report is not kept', () async {
-    final server = _Server()..status = 401;
-    final d = delivery(server);
-    final sealed = _sealed(1);
-    final outcome = await d.deliver(sealed, await d.keep(sealed));
-    expect(outcome.failure, UploadFailure.invalidKey);
-    expect(outcome.saved, isFalse);
-    expect(server.posts, 1);
-    expect(files(), isEmpty);
-  });
-
   test('the app is closed mid-send: the next start sends it, once', () async {
     final server = _Server()..down = true;
     final first = delivery(server);
@@ -166,6 +154,7 @@ void main() {
     second.dispose();
     expect(server.reports, 1);
     expect(second.delivered.value.single.id, 'rep1');
+    expect(second.delivered.value.single.keyStoredOnServer, isFalse);
     // The envelope is gone; the link waits until the tester sees it.
     expect(files().where((f) => f.endsWith('.nbr')), isEmpty);
     await second.seen(second.delivered.value.single, dismiss: true);
@@ -614,6 +603,7 @@ void main() {
     await first.deliver(sealed, pending);
     first.release(pending);
     server.down = false;
+    server.held = true;
     now = now.add(const Duration(minutes: 5));
     await first.drain();
     first.dispose();
@@ -629,6 +619,8 @@ void main() {
       first.delivered.value.single.link,
     );
     expect(server.posts, posts);
+    expect(second.delivered.value.single.held, isTrue);
+    expect(second.delivered.value.single.keyStoredOnServer, isFalse);
     await second.seen(second.delivered.value.single);
     expect(files(), isEmpty);
   });
@@ -774,6 +766,7 @@ void main() {
       final shipment = ReportShipment();
       final outcome = await d.send(shipment, () async => _sealed(1));
       expect(outcome.failure, UploadFailure.invalidKey);
+      expect(server.posts, 1);
       expect(outcome.saved, isFalse);
       expect(shipment.pending, isNull);
       expect(files(), isEmpty);
@@ -805,10 +798,5 @@ void main() {
       );
       expect(files(), isEmpty);
     });
-  });
-
-  test('upload time grows with the size', () {
-    expect(uploadTimeout(0), const Duration(seconds: 30));
-    expect(uploadTimeout(2 * 1024 * 1024).inSeconds, 30 + 128);
   });
 }

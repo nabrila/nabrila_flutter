@@ -25,20 +25,12 @@ import 'replay_frame.dart';
 import 'replay_governor.dart';
 import 'replay_motion.dart';
 import 'replay_options.dart';
+import 'replay_pace.dart';
 import 'replay_take.dart';
 
 export 'replay_frame.dart';
+export 'replay_pace.dart';
 export 'replay_take.dart';
-
-/// While a person acts (a tap or a screen change), frames come this often
-/// for [burstLength], so the screens and states in between are kept.
-const Duration burstInterval = Duration(milliseconds: 400);
-
-/// How long frames stay [burstInterval] apart after a tap or screen change.
-const Duration burstLength = Duration(seconds: 2);
-
-/// Shortest time between two frames, even for the one a tap asks for.
-const Duration minFrameGap = Duration(milliseconds: 100);
 
 /// Pixels a picture has at the most for each one the app is laid out in.
 /// Phones draw two to four; at one, small text is hard to read once the video
@@ -46,40 +38,9 @@ const Duration minFrameGap = Duration(milliseconds: 100);
 /// little more.
 const double mostDensity = 1.5;
 
-/// Shortest time between two pictures of a list on the move.
-const Duration scrollGap = Duration(milliseconds: 200);
-
-/// How much of itself a list may scroll before it needs a new picture. Under
-/// one, so every picture overlaps the one before it.
-const double scrollStep = 0.6;
-
-/// The same on a phone that struggles: as few pictures as leave no part of the
-/// list unseen.
-const double slowScrollStep = 0.85;
-
-/// Shortest time between two pictures on a phone that struggles, except for
-/// the one a tap asks for.
-const Duration slowGap = Duration(milliseconds: 300);
-
-/// How many pictures that nobody could guess such a phone takes in a row
-/// before it goes back to its pace: what a fling needs.
-const int slowBurst = 3;
-
-/// How long the app goes without painting before the next change counts as a
-/// new one, and not as more of the last.
-const Duration stillness = Duration(milliseconds: 120);
-
 /// How often the recorder asks the phone about battery saver, heat, memory
 /// and free disk. Rare and off the UI path: the answers change slowly.
 const Duration signalsInterval = Duration(seconds: 10);
-
-/// What the app gets to show what the network just answered before a picture is
-/// taken of it: a few frames.
-const Duration answerTime = Duration(milliseconds: 80);
-
-/// Past this the answer is old news, and also how often they are pictured
-/// when they keep coming.
-const Duration answerStale = Duration(seconds: 1);
 
 /// How often the recorder checks whether a frame is due. Short, so a frame
 /// comes when it is due and not up to a whole check later.
@@ -122,6 +83,9 @@ class ReplayRecorder with WidgetsBindingObserver {
        _touches = touches ?? MaskTouches(clock ?? DateTime.now),
        _governor = ReplayGovernor(
          baseIntervalMs: options.frameInterval.inMilliseconds,
+       ),
+       _pace = ReplayPace(
+         baseIntervalMs: options.frameInterval.inMilliseconds,
        ) {
     _mode = _governor.mode(_signals);
   }
@@ -143,7 +107,10 @@ class ReplayRecorder with WidgetsBindingObserver {
   final ListQueue<ReplayFrame> _frames = ListQueue<ReplayFrame>();
   final ReplayStats stats = ReplayStats();
   final ReplayGovernor _governor;
-  final PaceLog _pace = PaceLog();
+  final PaceLog _paceLog = PaceLog();
+
+  /// When the next picture is due.
+  final ReplayPace _pace;
 
   /// How the app moves between two pictures. Only measured while there are
   /// pictures to move.
@@ -178,30 +145,6 @@ class ReplayRecorder with WidgetsBindingObserver {
   bool _busy = false;
   bool _dirty = true;
   bool _ownFrame = false;
-  bool _anchor = false;
-
-  /// Something just stopped moving: the screen it left is worth a picture.
-  bool _settled = false;
-  DateTime? _last;
-  DateTime? _askedAt;
-
-  /// When the app was last pictured, also when that picture looked like the one
-  /// before and was dropped: up to then nothing had changed.
-  DateTime? _seenAt;
-
-  /// When the pictures taken in a row would have ended at the pace of a phone
-  /// that struggles ([slowBurst]).
-  DateTime? _owedUntil;
-
-  /// When the app last painted, and when it began to after being still.
-  DateTime? _paintedAt;
-  DateTime? _stirredAt;
-  DateTime? _burstUntil;
-
-  /// The newest answer of the network nobody has pictured yet, and when one
-  /// was last pictured.
-  DateTime? _answeredAt;
-  DateTime? _newsAt;
 
   /// How the replay records right now (size, rate, pause, video).
   ReplayMode get mode => _mode;
@@ -239,7 +182,7 @@ class ReplayRecorder with WidgetsBindingObserver {
         'replay.motion',
         () => motion.toJson(start, from: taken.first.at),
       ),
-      pace: _pace.toJson(start, from: first, until: _clock()),
+      pace: _paceLog.toJson(start, from: first, until: _clock()),
     );
   }
 
@@ -299,7 +242,7 @@ class ReplayRecorder with WidgetsBindingObserver {
 
   void _setMode() {
     _mode = _governor.mode(_signals);
-    _pace.note(_clock(), _mode);
+    _paceLog.note(_clock(), _mode);
     if (_mode.paused) motion.rest();
   }
 
@@ -334,7 +277,7 @@ class ReplayRecorder with WidgetsBindingObserver {
   void clear() {
     _generation++;
     _frames.clear();
-    _seenAt = null;
+    _pace.forget();
     _bytes = 0;
     motion.clear();
   }
@@ -358,7 +301,7 @@ class ReplayRecorder with WidgetsBindingObserver {
   }
 
   void _onFrame(Duration _) {
-    if (!_ownFrame) _stir();
+    if (!_ownFrame) _pace.painted(_clock());
     if (_recording) _measure();
     final own = _ownFrame;
     final due = _due;
@@ -374,36 +317,14 @@ class ReplayRecorder with WidgetsBindingObserver {
   /// and the masks would go where it is going to be.
   void Function()? _due;
 
-  void _stir() {
-    final now = _clock();
-    final last = _paintedAt;
-    if (last == null || now.difference(last) > stillness) _stirredAt = now;
-    _paintedAt = now;
-  }
-
-  /// When what is on screen at [at] appeared: the app began to paint after
-  /// being still or, if it was painting all along (a spinner), it stopped.
-  /// Null when it never stopped, so nobody can tell.
-  DateTime? _changedBy(DateTime at) {
-    final painted = _paintedAt;
-    var stirred = _stirredAt;
-    if (painted == null || stirred == null || painted.isAfter(at)) return null;
-    // Nothing was pictured while someone typed on a mask. What is there now may
-    // have come with the last key, and it is not told before.
-    final typed = _touches.leftAt;
-    if (typed != null && typed.isAfter(stirred) && !typed.isAfter(painted)) {
-      stirred = typed;
-    }
-    final seen = _seenAt;
-    if (seen == null || stirred.isAfter(seen)) return stirred;
-    return at.difference(painted) > stillness ? painted : null;
-  }
-
   /// Reads where things are after a painted frame, and asks for a picture
   /// when one is due by distance or because the screen came to rest.
   void _measure() => SdkGuard.run('replay.motion', () {
-    if (motion.onFrame()) _settled = true;
-    if (!motion.scrolling || motion.travelled < _scrollStep) return;
+    if (motion.onFrame()) _pace.settled();
+    if (!motion.scrolling ||
+        motion.travelled < _pace.stepOf(_mode.intervalMs)) {
+      return;
+    }
     _dirty = true;
     _wake();
     _tick();
@@ -417,13 +338,13 @@ class ReplayRecorder with WidgetsBindingObserver {
   /// if the app is still and nothing is being captured.
   void _check() => SdkGuard.run('replay.tick', () {
     _tick();
-    if (!_dirty && !_anchor && !_busy) {
+    if (!_dirty && !_pace.anchor && !_busy) {
       _timer?.cancel();
       _timer = null;
     }
   });
 
-  /// Something wants a frame ([_dirty] or [_anchor] was just set): if the
+  /// Something wants a frame ([_dirty] or [ReplayPace.anchor] was just set): if the
   /// check is asleep, it wakes at its next beat, the one it would have had if
   /// it had been running all along, so a frame is never taken later than it
   /// would have been.
@@ -441,7 +362,6 @@ class ReplayRecorder with WidgetsBindingObserver {
         : tickInterval - Duration(microseconds: intoBeat);
     _align = Timer(wait, () {
       _align = null;
-      if (!_started) return;
       _startChecks();
       _check();
     });
@@ -452,9 +372,8 @@ class ReplayRecorder with WidgetsBindingObserver {
   void interaction({bool tap = false}) {
     SdkGuard.run('replay.interaction', () {
       if (!_running) return;
-      _burstUntil = _clock().add(burstLength);
+      _pace.interaction(_clock(), tap: tap);
       if (!tap) return;
-      _anchor = true;
       _wake();
       _tick();
     });
@@ -464,111 +383,28 @@ class ReplayRecorder with WidgetsBindingObserver {
   /// that. While a spinner turns, nothing else tells when an error came up, and
   /// the replay would show it once everything stopped.
   void answered() {
-    if (_running) _answeredAt = _clock();
+    if (_running) _pace.answered(_clock());
   }
 
-  /// Whether the app has had the time to show an answer nobody pictured.
-  bool _hasNews(DateTime now) {
-    final answered = _answeredAt;
-    if (answered == null) return false;
-    final since = now.difference(answered);
-    if (since.isNegative || since > answerStale) _answeredAt = null;
-    return _answeredAt != null && since >= answerTime;
-  }
-
-  /// How long to wait after the last frame before taking the next one.
-  Duration _wait(DateTime now) {
-    if (_anchor) return minFrameGap;
-    final interval = Duration(milliseconds: _mode.intervalMs);
-    if (motion.scrolling) {
-      return motion.travelled < _scrollStep ? interval : _soon(now, scrollGap);
-    }
-    if (_settled) return _soon(now, minFrameGap);
-    if (_hasNews(now)) {
-      final last = _newsAt;
-      final often = last != null && now.difference(last).abs() < answerStale;
-      return _soon(now, often ? burstInterval : minFrameGap);
-    }
-    // A phone that struggles gets no bursts.
-    if (_struggles) return interval;
-    final until = _burstUntil;
-    if (until != null) {
-      final remaining = until.difference(now);
-      // Ignore a stale future window if the clock jumped backwards past burstLength.
-      if (remaining > Duration.zero && remaining <= burstLength) {
-        return burstInterval < interval ? burstInterval : interval;
-      }
-    }
-    return interval;
-  }
-
-  /// Whether the governor spaced the pictures out.
-  bool get _struggles =>
-      _mode.intervalMs > options.frameInterval.inMilliseconds;
-
-  double get _scrollStep => _struggles ? slowScrollStep : scrollStep;
-
-  /// The pace a phone that struggles can hold for the pictures that nobody
-  /// could guess.
-  Duration get _spacing => Duration(milliseconds: _mode.intervalMs ~/ 4);
-
-  /// The wait for what nobody could tell from the pictures around it: a
-  /// screen that came to rest, what the network answered, or the part of a
-  /// list that was not seen yet. It is [usual] or, on a phone that struggles,
-  /// [slowGap] for [slowBurst] in a row and then [_spacing]: a list goes by in a
-  /// second, and one that never stops costs no more than that pace.
-  Duration _soon(DateTime now, Duration usual) {
-    if (!_struggles) return usual;
-    final gap = usual > slowGap ? usual : slowGap;
-    final last = _last;
-    final owed = _owedUntil;
-    if (last == null || owed == null) return gap;
-    final ahead = owed.difference(now);
-    // More than that is not a debt: the clock went back, or the pace changed.
-    if (ahead <= _spacing * (slowBurst - 1) || ahead > _spacing * slowBurst) {
-      return gap;
-    }
-    final wait = now.difference(last) + ahead - _spacing * (slowBurst - 1);
-    return wait > gap ? wait : gap;
-  }
-
-  /// Counts a picture nobody could guess towards [slowBurst].
-  void _owe(DateTime now) {
-    final owed = _owedUntil;
-    final ahead = owed?.difference(now) ?? Duration.zero;
-    final from = ahead > Duration.zero && ahead <= _spacing * slowBurst
-        ? ahead
-        : Duration.zero;
-    _owedUntil = now.add(from + _spacing);
-  }
+  /// How far a list on the move went since the last picture; null without one.
+  double? get _travelled => motion.scrolling ? motion.travelled : null;
 
   void _tick() {
     if (!_recording || _busy) return;
-    if (!_dirty && !_anchor) return;
+    if (!_dirty && !_pace.anchor) return;
     // Half way between two screens there is nothing worth keeping.
     if (motion.screenMoving) return;
     if (_maskLit) {
       // Once it goes out, the screen it left is worth a picture.
-      _settled = true;
+      _pace.settled();
       return;
     }
     final now = _clock();
-    final last = _last;
-    if (last != null) {
-      final elapsed = now.difference(last);
-      if (!elapsed.isNegative && elapsed < _wait(now)) return;
-    }
-    final keep = _anchor;
-    if (!keep && (motion.scrolling || _settled || _hasNews(now))) _owe(now);
-    if (_hasNews(now)) {
-      _answeredAt = null;
-      _newsAt = now;
-    }
-    _askedAt = now;
+    if (!_pace.due(now, _mode.intervalMs, _travelled)) return;
+    final keep = _pace.anchor;
+    _pace.asked(now, _mode.intervalMs, _travelled);
     _busy = true;
     _dirty = false;
-    _anchor = false;
-    _settled = false;
     _ownFrame = true;
     // Captured right after a frame is painted, when the tree is clean.
     _due = () {
@@ -608,14 +444,15 @@ class ReplayRecorder with WidgetsBindingObserver {
     _running = true;
     _hook();
     _busy = true;
-    _askedAt = null;
+    _pace.unasked();
     await _capture(keep: keep);
   }
 
   /// How long the recorder would wait after the last frame at [now]. Tests
   /// only.
   @visibleForTesting
-  Duration debugWaitAt(DateTime now) => _wait(now);
+  Duration debugWaitAt(DateTime now) =>
+      _pace.wait(now, _mode.intervalMs, _travelled);
 
   /// Must not be async: the mask scan and `toImage` have to see the same
   /// frame, with no gap between them. Returns the rest of the work, or null
@@ -639,7 +476,7 @@ class ReplayRecorder with WidgetsBindingObserver {
     // A list on the move is where the last frame left it, not where it will
     // be when the picture is ready.
     final at = motion.scrolling ? motion.frameAt : _clock();
-    final changedAt = _changedBy(at);
+    final changedAt = _pace.changedBy(at, typedAt: _touches.leftAt);
     final total = Stopwatch()..start();
     final sync = Stopwatch()..start();
     final startedAt = developer.Timeline.now;
@@ -659,7 +496,7 @@ class ReplayRecorder with WidgetsBindingObserver {
       if (scan.frozen || lit) {
         if (scan.frozen) stats.skippedFrozen++;
         _dirty = true;
-        _anchor = _anchor || keep;
+        if (keep) _pace.again();
         _busy = false;
         _wake();
         return null;
@@ -750,10 +587,7 @@ class ReplayRecorder with WidgetsBindingObserver {
         bytes: bytes.length,
       );
       if (format == 'png') stats.png++;
-      // Spaced from the check that asked for it, not from the capture a few
-      // milliseconds later: else every frame slips one check (1.1 s, not 1).
-      _last = _askedAt ?? at;
-      _seenAt = at;
+      _pace.taken(at);
       final same = _frames.isNotEmpty && listEquals(_frames.last.bytes, bytes);
       if (same && !keep) {
         stats.skippedSame++;

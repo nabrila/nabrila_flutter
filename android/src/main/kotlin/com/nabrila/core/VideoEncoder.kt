@@ -33,7 +33,9 @@ import kotlin.math.roundToInt
 internal class VideoEncoder(private val cacheDir: File) {
   /** Deletes the videos a process killed mid-encode left behind. */
   fun deleteLeftovers() {
-    cacheDir.listFiles { f -> f.name.startsWith("nabrila-") && f.name.endsWith(".mp4") }
+    cacheDir.listFiles { f ->
+      f.name.startsWith("nabrila-") && f.name.endsWith(".mp4") && !f.name.startsWith(processPrefix)
+    }
       ?.forEach { it.delete() }
   }
 
@@ -79,7 +81,7 @@ internal class VideoEncoder(private val cacheDir: File) {
     val codec = MediaCodec.createByCodecName(name)
     var muxer: MediaMuxer? = null
     var bitmap: Bitmap? = null
-    val file = File(cacheDir, "nabrila-${UUID.randomUUID()}.mp4")
+    val file = File(cacheDir, "${processPrefix}${UUID.randomUUID()}.mp4")
     try {
       val type = codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
       check(type.colorFormats.contains(YUV420_FLEXIBLE)) { "no flexible YUV input" }
@@ -96,7 +98,7 @@ internal class VideoEncoder(private val cacheDir: File) {
         // The colors [writeYuv] writes, named: a player that has to guess
         // shows others.
         nameColors(this)
-        // B-frames would reorder samples; one picture per second needs none.
+        // B-frames would reorder samples, even in a short burst.
         if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         // Software encoders (and some cheap hardware ones) overshoot the
         // bitrate on busy frames; a floor on the quantizer keeps them close.
@@ -139,6 +141,7 @@ internal class VideoEncoder(private val cacheDir: File) {
       }
       var loaded = false
       var previous = -1L
+      var queued = 0
       var first: Luma? = null
       var firstUs = 0L
       var last: Luma? = null
@@ -162,16 +165,17 @@ internal class VideoEncoder(private val cacheDir: File) {
         // The real time goes to the encoder, so its rate control knows a
         // second passes between pictures even though they arrive at once.
         codec.queueInputBuffer(input, 0, width * height * 3 / 2, ms * 1000, 0)
+        queued++
         previous = ms
         drain.run(endOfStream = false)
       }
       codec.queueInputBuffer(drain.inputBuffer(), 0, 0, (previous + 1) * 1000, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
       drain.run(endOfStream = true)
-      check(drain.samples > 0) { "no samples" }
+      checkSampleCount(queued, drain.samples)
       muxer.stop()
       // Some encoders take every frame and still write a black or garbled
-      // video without any error. The first picture is decoded back and
-      // compared with what went in; a mismatch tries the next encoder.
+      // video without any error. Compare the first and last pictures with their
+      // input. A mismatch tries the next encoder.
       first?.let { verify(file, firstUs, it) }
       last?.let { verify(file, previous * 1000, it) }
       return file.readBytes()
@@ -199,7 +203,7 @@ internal class VideoEncoder(private val cacheDir: File) {
     }
   }
 
-  /** Throws if the video's first picture does not look like [expected]. */
+  /** Throws if the picture at [atUs] does not look like [expected]. */
   private fun verify(file: File, atUs: Long, expected: Luma) {
     val retriever = MediaMetadataRetriever()
     var frame: Bitmap? = null
@@ -280,6 +284,13 @@ internal class VideoEncoder(private val cacheDir: File) {
   }
 
   companion object {
+    internal val processPrefix = "nabrila-${UUID.randomUUID()}-"
+
+    internal fun checkSampleCount(queued: Int, samples: Int) {
+      check(queued > 0 && samples == queued) { "encoded $samples of $queued frames" }
+    }
+
+
     /** Android 8: older phones are under 1% of use and their encoders crash. */
     const val MIN_SDK = 26
 

@@ -162,7 +162,7 @@ class _MarkStepState extends State<MarkStep> {
                           child: Text(
                             s.zoomHint,
                             style: const TextStyle(
-                              color: FlowColors.textSoft,
+                              color: FlowTokens.textSoft,
                               fontSize: 13,
                             ),
                           ),
@@ -209,11 +209,11 @@ class _Tools extends StatelessWidget {
       style:
           IconButton.styleFrom(
             fixedSize: const Size(48, 48),
-            foregroundColor: FlowColors.text,
-            backgroundColor: selected ? FlowColors.accent : Colors.transparent,
+            foregroundColor: FlowTokens.text,
+            backgroundColor: selected ? FlowTokens.accent : Colors.transparent,
           ).copyWith(
             foregroundColor: WidgetStatePropertyAll(
-              selected ? FlowColors.ink : FlowColors.text,
+              selected ? FlowTokens.ink : FlowTokens.text,
             ),
           ),
     );
@@ -241,8 +241,8 @@ class _Tools extends StatelessWidget {
           tooltip: strings.undo,
           onPressed: onUndo,
           icon: const Icon(Icons.undo),
-          color: FlowColors.text,
-          disabledColor: FlowColors.night500,
+          color: FlowTokens.text,
+          disabledColor: FlowTokens.night500,
           style: IconButton.styleFrom(fixedSize: const Size(48, 48)),
         ),
       ],

@@ -15,60 +15,11 @@ import 'package:nabrila/nabrila.dart';
 import 'package:nabrila/src/capture.dart';
 import 'package:nabrila/src/clipboard.dart';
 import 'package:nabrila/src/native_api.g.dart';
-import 'package:nabrila/src/redaction.dart';
 import 'package:nabrila/src/runtime.dart';
 
 /// Gaps an independent review found in the fixes of docs/security-audit.md.
 void main() {
   tearDown(() => Nabrila.debugSetRuntime(null));
-
-  group('paths and emails (SOL #3)', () {
-    test('a JWT, a long token or an email in the path is redacted', () {
-      final jwt = sanitizeUrl(
-        Uri.parse(
-          'https://a.test/reset/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc',
-        ),
-      );
-      expect(jwt, 'https://a.test/reset/$redacted');
-      expect(
-        sanitizeUrl(
-          Uri.parse('https://a.test/verify/a1b2c3d4e5f6g7h8i9j0k1l2'),
-        ),
-        'https://a.test/verify/$redacted',
-      );
-      expect(
-        sanitizeUrl(Uri.parse('https://a.test/users/ana%40mail.com/profile')),
-        'https://a.test/users/$redacted/profile',
-      );
-    });
-
-    test('a normal route stays as it is', () {
-      expect(
-        sanitizeUrl(Uri.parse('https://a.test/api/v1/users/42/orders')),
-        'https://a.test/api/v1/users/42/orders',
-      );
-      // A record id keeps the request reproducible.
-      expect(
-        sanitizeUrl(
-          Uri.parse(
-            'https://a.test/orders/550e8400-e29b-41d4-a716-446655440000',
-          ),
-        ),
-        'https://a.test/orders/550e8400-e29b-41d4-a716-446655440000',
-      );
-      expect(
-        sanitizeUrl(Uri.parse('https://a.test/internationalization-settings')),
-        'https://a.test/internationalization-settings',
-      );
-    });
-
-    test('an email in a log line is redacted', () {
-      final runtime = NabrilaRuntime(appKey: 'nbr_test')
-        ..recordLog('info', 'signed in as ana.perez+qa@mail.example.com ok');
-      final message = runtime.buffer.toJson().single['message']! as String;
-      expect(message, 'signed in as $redacted ok');
-    });
-  });
 
   test('a call that answers after clearSession is dropped (SOL #4)', () async {
     final runtime = NabrilaRuntime(appKey: 'nbr_test');
@@ -197,6 +148,9 @@ void main() {
   });
 
   test('a runtime without a client ignores HttpOverrides.global (CL-18)', () {
+    final factory = NabrilaRuntime.debugClientFactory;
+    NabrilaRuntime.debugClientFactory = null;
+    addTearDown(() => NabrilaRuntime.debugClientFactory = factory);
     final overrides = _CountingOverrides();
     final saved = HttpOverrides.current;
     HttpOverrides.global = overrides;

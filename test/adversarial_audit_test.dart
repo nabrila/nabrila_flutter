@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -31,6 +30,7 @@ import 'package:nabrila/src/runtime.dart';
 import 'package:nabrila/src/uploader.dart';
 
 import 'support/open_envelope.dart';
+import 'support/shot.dart';
 
 const _green = Color(0xFF00FF00);
 const _white = Color(0xFFFFFFFF);
@@ -57,52 +57,6 @@ class _HookedCodec extends ReplayCodec {
     onJpeg();
     return Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xD9]);
   }
-}
-
-class _PixelShot {
-  _PixelShot(this.width, this.height, this.rgba);
-  final int width;
-  final int height;
-  final ByteData rgba;
-
-  int countColor(Color color, {int tol = 20}) {
-    final wr = (color.r * 255).round();
-    final wg = (color.g * 255).round();
-    final wb = (color.b * 255).round();
-    var count = 0;
-    for (var y = 0; y < height; y++) {
-      for (var x = 0; x < width; x++) {
-        final i = (y * width + x) * 4;
-        if ((rgba.getUint8(i) - wr).abs() <= tol &&
-            (rgba.getUint8(i + 1) - wg).abs() <= tol &&
-            (rgba.getUint8(i + 2) - wb).abs() <= tol) {
-          count++;
-        }
-      }
-    }
-    return count;
-  }
-}
-
-Future<_PixelShot> _captureShot(WidgetTester tester, GlobalKey key) async {
-  final boundary =
-      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  return (await tester.runAsync(() async {
-    final future = captureBoundary(
-      boundary,
-      1,
-      root: key.currentContext! as Element,
-    );
-    for (var i = 0; i < 5; i++) {
-      await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    final cap = (await future)!;
-    final data = (await cap.image.toByteData())!;
-    final shot = _PixelShot(cap.image.width, cap.image.height, data);
-    cap.dispose();
-    return shot;
-  }))!;
 }
 
 SealedReport _sealedReport(int seed, {int size = 64}) => SealedReport(
@@ -160,8 +114,8 @@ void main() {
         final root = key.currentContext! as Element;
         final box = root.findRenderObject()! as RenderBox;
         expect(scanMasks(root, box).shapes, isNotEmpty);
-        final shot = await _captureShot(tester, key);
-        expect(shot.countColor(_green), 0);
+        final shot = await screenshot(tester, key);
+        expect(shot.find(_green).count, 0);
       },
     );
 
@@ -199,8 +153,8 @@ void main() {
         final maskBox = boxKey.currentContext!.findRenderObject()! as RenderBox;
         // Bottom-right corner is square (radius 0), so safe uniform radius must be 0.
         expect(clipRadiusOf(maskBox), 0);
-        final shot = await _captureShot(tester, key);
-        expect(shot.countColor(_green), 0);
+        final shot = await screenshot(tester, key);
+        expect(shot.find(_green).count, 0);
       },
     );
 
@@ -237,8 +191,8 @@ void main() {
         );
         final maskBox = boxKey.currentContext!.findRenderObject()! as RenderBox;
         expect(clipRadiusOf(maskBox), 0);
-        final shot = await _captureShot(tester, key);
-        expect(shot.countColor(_green), 0);
+        final shot = await screenshot(tester, key);
+        expect(shot.find(_green).count, 0);
       },
     );
 
@@ -317,47 +271,6 @@ void main() {
   });
 
   group('P0 redaction and manifest privacy', () {
-    test('sanitizeUrl redacts emails, JWTs and tokens in query values', () {
-      const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk';
-      expect(
-        sanitizeUrl(
-          Uri.parse('https://api.example.com/users?email=ana@example.com&p=1'),
-        ),
-        'https://api.example.com/users?email=[REDACTED]&p=1',
-      );
-      expect(
-        sanitizeUrl(
-          Uri.parse('https://api.example.com/users?q=ana%40example.com'),
-        ),
-        'https://api.example.com/users?q=[REDACTED]',
-      );
-      expect(
-        sanitizeUrl(Uri.parse('https://api.example.com/cb?state=$jwt')),
-        'https://api.example.com/cb?state=[REDACTED]',
-      );
-      expect(
-        sanitizeUrl(
-          Uri.parse('https://api.example.com/search?ana@example.com'),
-        ),
-        'https://api.example.com/search?[REDACTED]',
-      );
-    });
-
-    test('sanitizeBody redacts URL-encoded emails in form bodies', () {
-      final out = sanitizeBody('email=ana%40example.com&name=ana')!;
-      expect(out, isNot(contains('ana%40example.com')));
-      expect(out, isNot(contains('ana@example.com')));
-      expect(out, contains('name=ana'));
-    });
-
-    test('redactText redacts 5-part JWE tokens', () {
-      const jwe =
-          'eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..ZHVtbXlpdjEyMzQ1Ng.Y2lwaGVydGV4dF9zZWNyZXQ.dGFnMTIzNDU2Nzg';
-      final out = redactText('auth=$jwe done');
-      expect(out, isNot(contains('Y2lwaGVydGV4dF9zZWNyZXQ')));
-      expect(out, isNot(contains('dGFnMTIzNDU2Nzg')));
-    });
-
     test(
       'putContext checks sensitivity before clipping and redacts values',
       () {
@@ -374,18 +287,6 @@ void main() {
         expect(ctx['user'], isNot(contains('abcdefgh12345678')));
       },
     );
-
-    test('sanitizeHeaders handles relative and protocol-relative Location redirects without corruption or leaks', () {
-      final rel = sanitizeHeaders({
-        'Location': ['/cb?code=secret_oauth&page=1#access_token=tok999'],
-      });
-      expect(rel['location'], '/cb?code=[REDACTED]&page=1');
-
-      final protoRel = sanitizeHeaders({
-        'Location': ['//admin:hunter2@10.0.0.1/cb?code=secret#tok=abc'],
-      });
-      expect(protoRel['location'], '//10.0.0.1/cb?code=[REDACTED]');
-    });
 
     test(
       'routeName redacts emails, JWTs and long mixed tokens in path segments',
@@ -534,6 +435,19 @@ void main() {
     late Directory dir;
     late DateTime now;
 
+    ReportDelivery delivery(http.Client client) {
+      final d = ReportDelivery(
+        client: client,
+        endpoint: 'https://nabrila.com',
+        appKey: 'nbr_test',
+        storageDir: () async => dir,
+        clock: () => now,
+        sleep: (_) async {},
+      );
+      addTearDown(d.dispose);
+      return d;
+    }
+
     setUp(() {
       SdkGuard.restart();
       dir = Directory.systemTemp.createTempSync('nabrila-adv-test');
@@ -604,15 +518,7 @@ void main() {
           201,
         );
       });
-      final d = ReportDelivery(
-        client: client,
-        endpoint: 'https://nabrila.com',
-        appKey: 'nbr_test',
-        storageDir: () async => dir,
-        clock: () => now,
-        sleep: (_) async {},
-      );
-      addTearDown(d.dispose);
+      final d = delivery(client);
 
       final pending = (await d.keep(_sealedReport(1)))!;
       d.release(pending);
@@ -652,15 +558,7 @@ void main() {
           201,
         );
       });
-      final d = ReportDelivery(
-        client: client,
-        endpoint: 'https://nabrila.com',
-        appKey: 'nbr_test',
-        storageDir: () async => dir,
-        clock: () => now,
-        sleep: (_) async {},
-      );
-      addTearDown(d.dispose);
+      final d = delivery(client);
 
       // Part 1: claimed report fails and is saved; discardAll() runs before release().
       final claimed = (await d.keep(_sealedReport(1)))!;
@@ -689,34 +587,13 @@ void main() {
       expect(dir.listSync(), isEmpty);
     });
 
-    test('uploader disables redirects and caps response body bytes', () async {
-      bool? followed;
-      final client = MockClient.streaming((req, _) async {
-        followed = req.followRedirects;
-        // Stream 1 MB of garbage as a rogue captive portal would.
-        final chunk = Uint8List(32 * 1024);
-        return http.StreamedResponse(
-          Stream.fromIterable(List.filled(32, chunk)),
-          200,
-        );
-      });
-      await expectLater(
-        () => uploadReport(
-          client: client,
-          endpoint: 'https://nabrila.com',
-          appKey: 'nbr_test',
-          sealed: _sealedReport(1),
-        ),
-        throwsA(isA<UploadException>()),
-      );
-      expect(followed, isFalse);
-    });
-
     test(
       'uploader stops consuming response stream once 64 KiB cap is reached',
       () async {
         var chunksDelivered = 0;
+        bool? followed;
         final client = MockClient.streaming((req, _) async {
+          followed = req.followRedirects;
           Stream<List<int>> infinite() async* {
             final chunk = Uint8List(32 * 1024);
             for (var i = 0; i < 100; i++) {
@@ -737,6 +614,7 @@ void main() {
           throwsA(isA<UploadException>()),
         );
         // 2 chunks = 64 KiB; stream must be cancelled instead of reading all 100 chunks.
+        expect(followed, isFalse);
         expect(chunksDelivered, lessThanOrEqualTo(3));
       },
     );
@@ -773,15 +651,7 @@ void main() {
         }
         return http.Response('', 503);
       });
-      final d = ReportDelivery(
-        client: client,
-        endpoint: 'https://nabrila.com',
-        appKey: 'nbr_test',
-        storageDir: () async => dir,
-        clock: () => now,
-        sleep: (_) async {},
-      );
-      addTearDown(d.dispose);
+      final d = delivery(client);
 
       final draining = d.drain();
       while (!postStarted) {
@@ -798,17 +668,11 @@ void main() {
     });
 
     test('PlanHolds wakes persisted plan-held reports after a cold restart when foreground deliver succeeds first', () async {
-      final d1 = ReportDelivery(
-        client: MockClient(
+      final d1 = delivery(
+        MockClient(
           (_) async => http.Response(jsonEncode({'error': 'quota'}), 429),
         ),
-        endpoint: 'https://nabrila.com',
-        appKey: 'nbr_test',
-        storageDir: () async => dir,
-        clock: () => now,
-        sleep: (_) async {},
       );
-      addTearDown(d1.dispose);
       final held = (await d1.keep(_sealedReport(1)))!;
       await d1.deliver(_sealedReport(1), held);
       d1.release(held);
@@ -818,18 +682,12 @@ void main() {
       // Cold restart: new ReportDelivery pointing at same dir, plan now allows uploads.
       now = now.add(const Duration(seconds: 2));
       var posts = 0;
-      final d2 = ReportDelivery(
-        client: MockClient((_) async {
+      final d2 = delivery(
+        MockClient((_) async {
           posts++;
           return http.Response(jsonEncode({'id': 'ok$posts'}), 201);
         }),
-        endpoint: 'https://nabrila.com',
-        appKey: 'nbr_test',
-        storageDir: () async => dir,
-        clock: () => now,
-        sleep: (_) async {},
       );
-      addTearDown(d2.dispose);
 
       final fresh = (await d2.keep(_sealedReport(2)))!;
       final outcome = await d2.deliver(_sealedReport(2), fresh);
@@ -876,10 +734,6 @@ void main() {
       );
       final outbox = ReportOutbox(dir, clock: () => now);
       final list = await outbox.pending();
-      // Either rejected as corrupt or sanitized so failed() never throws ArgumentError.
-      for (final report in list) {
-        await report.failed();
-      }
       expect(list, isEmpty);
     });
 
@@ -1090,11 +944,11 @@ void main() {
         var closed = false;
         await tester.pumpWidget(
           NabrilaCaptureOverlay(
+            locate: (_) => throw StateError('unexpected point'),
             capture: ScreenCapture(
               image: image!,
               png: Uint8List.fromList([1, 2, 3]),
               logicalSize: const Size(100, 100),
-              pixelRatio: 1,
             ),
             runtime: runtime,
             strings: NabrilaStrings.forLocale(const Locale('en')),

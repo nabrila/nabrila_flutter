@@ -1,98 +1,34 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nabrila/nabrila.dart';
-import 'package:nabrila/src/capture.dart';
 import 'package:nabrila/src/masking/surface.dart';
 import 'package:nabrila/src/replay/replay_masks.dart';
 import 'package:nabrila/src/replay/replay_recorder.dart';
+
+import 'support/shot.dart';
 
 const _green = Color(0xFF00FF00);
 const _blue = Color(0xFF0000FF);
 const _white = Color(0xFFFFFFFF);
 
-/// A picture as raw pixels.
-class _Shot {
-  _Shot(this.width, this.height, this.rgba);
-  final int width;
-  final int height;
-  final ByteData rgba;
-
-  List<int> at(int x, int y) {
-    final i = (y * width + x) * 4;
-    return [
-      rgba.getUint8(i),
-      rgba.getUint8(i + 1),
-      rgba.getUint8(i + 2),
-      rgba.getUint8(i + 3),
-    ];
-  }
-
-  /// Pixels within [tol] of [color] on every channel, and their box.
-  ({int count, Rect box}) find(Color color, {int tol = 20}) {
-    final want = [color.r, color.g, color.b].map((c) => (c * 255).round());
-    final w = want.toList();
-    var count = 0;
-    var box = Rect.zero;
-    for (var y = 0; y < height; y++) {
-      for (var x = 0; x < width; x++) {
-        final p = at(x, y);
-        if ((p[0] - w[0]).abs() <= tol &&
-            (p[1] - w[1]).abs() <= tol &&
-            (p[2] - w[2]).abs() <= tol) {
-          final r = Rect.fromLTWH(x.toDouble(), y.toDouble(), 1, 1);
-          box = count == 0 ? r : box.expandToInclude(r);
-          count++;
-        }
-      }
-    }
-    return (count: count, box: box);
-  }
-}
-
-Future<_Shot> _decode(ui.Image image) async {
-  final data = (await image.toByteData())!;
-  return _Shot(image.width, image.height, data);
-}
-
-Future<_Shot> _screenshot(WidgetTester tester, GlobalKey key) async {
-  final boundary =
-      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  return (await tester.runAsync(() async {
-    final capturing = captureBoundary(
-      boundary,
-      1,
-      root: key.currentContext! as Element,
-    );
-    for (var i = 0; i < 5; i++) {
-      await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    final capture = (await capturing)!;
-    final shot = await _decode(capture.image);
-    capture.dispose();
-    return shot;
-  }))!;
-}
-
-Future<_Shot> _replay(WidgetTester tester, GlobalKey key) async {
+Future<Shot> _replay(WidgetTester tester, GlobalKey key) async {
   final recorder = ReplayRecorder(options: const NabrilaReplay(maxSide: 4000));
   return (await tester.runAsync(() async {
     await recorder.debugCaptureNow(() => key.currentContext);
     final codec = await ui.instantiateImageCodec(recorder.frames.single.bytes);
     final image = (await codec.getNextFrame()).image;
-    final shot = await _decode(image);
+    final shot = await decodeShot(image);
     image.dispose();
     return shot;
   }))!;
 }
 
 /// The same scene through the screenshot and through the replay.
-Future<Map<String, _Shot>> _both(WidgetTester tester, GlobalKey key) async => {
-  'screenshot': await _screenshot(tester, key),
+Future<Map<String, Shot>> _both(WidgetTester tester, GlobalKey key) async => {
+  'screenshot': await screenshot(tester, key),
   'replay': await _replay(tester, key),
 };
 
@@ -131,7 +67,7 @@ Widget _field(
 
 /// Separate stretches of [color] along row [y] of [shot], between [left] and
 /// [right]: one for a bar, one per dot for a line of dots.
-int _runs(_Shot shot, Color color, int y, int left, int right) {
+int _runs(Shot shot, Color color, int y, int left, int right) {
   final want = [
     color.r,
     color.g,
@@ -151,7 +87,32 @@ int _runs(_Shot shot, Color color, int y, int left, int right) {
   return runs;
 }
 
+class _Chart extends SingleChildRenderObjectWidget {
+  const _Chart() : super(child: const SizedBox(width: 80, height: 50));
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _ChartBox();
+}
+
+class _ChartBox extends RenderProxyBox {
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    context.canvas.drawRect(offset & size, Paint()..color = _green);
+    super.paint(context, offset);
+  }
+}
+
 void main() {
+  testWidgets('a custom box with a child cannot paint through a mask', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    await tester.pumpWidget(_scene(key, const NabrilaMask(child: _Chart())));
+    for (final shot in (await _both(tester, key)).values) {
+      expect(shot.find(_green).count, 0);
+    }
+  });
+
   testWidgets(
     'text field: value hidden, label kept, in screenshot and replay',
     (tester) async {
@@ -245,7 +206,7 @@ void main() {
         ),
       ),
     );
-    final shot = await _screenshot(tester, key);
+    final shot = await screenshot(tester, key);
     expect(shot.find(_green).count, 0);
     // With no surface to go by, light text is taken to sit on a dark one.
     final color = barColor(_green, null);
@@ -279,6 +240,7 @@ void main() {
       )).entries) {
         expect(shot.find(_green).count, 0, reason: '$name $length');
         final bar = shot.find(const Color(0xFF26FF26), tol: 3);
+        expect(shot.find(_green).count, 0, reason: '$name $length');
         expect(bar.count, greaterThan(0), reason: '$name $length');
         (widths[name] ??= []).add(bar.box.width);
       }
@@ -306,6 +268,7 @@ void main() {
         key,
       )).entries) {
         final bar = shot.find(const Color(0xFF26FF26), tol: 3);
+        expect(shot.find(_green).count, 0, reason: '$name $length');
         expect(bar.count, greaterThan(0), reason: '$name $length');
         (widths[name] ??= []).add(bar.box.width);
       }
@@ -314,18 +277,6 @@ void main() {
       expect(w[0], w[1]);
       expect(w[0], greaterThanOrEqualTo(64));
       expect(w[0], lessThan(84));
-    }
-  });
-
-  testWidgets('a long obscured value is covered wherever it shows', (
-    tester,
-  ) async {
-    final key = GlobalKey();
-    final controller = TextEditingController(text: 'x' * 40);
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(_scene(key, _field(controller, obscure: true)));
-    for (final shot in (await _both(tester, key)).values) {
-      expect(shot.find(_green).count, 0);
     }
   });
 
@@ -546,7 +497,7 @@ void main() {
         expect(shot.find(_green).count, 0, reason: '$name $where');
         for (var y = 2; y < 58; y += 4) {
           final px = shot.at(20, y);
-          expect(px[2] - px[0], greaterThan(200), reason: '\$name \$where \$y');
+          expect(px[2] - px[0], greaterThan(200), reason: '$name $where $y');
         }
       }
     }

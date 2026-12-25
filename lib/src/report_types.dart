@@ -29,9 +29,11 @@ class UploadResult {
     required this.keyStoredOnServer,
     required this.keyCustodyFailed,
     this.keyToken,
+    this.held = false,
   });
 
   final String id;
+  final bool held;
 
   /// `https://nabrila.com/r/<id>#k=<key>`. The key never reaches the server
   /// on the free plan.
@@ -75,7 +77,12 @@ abstract interface class PendingStore {
 
   /// Merges [shown] / [keyPending] against the latest on-disk state and
   /// deletes the report once settled.
-  Future<void> update(PendingReport report, {bool? shown, bool? keyPending});
+  Future<void> update(
+    PendingReport report, {
+    bool? shown,
+    bool? keyPending,
+    bool? keyStoredOnServer,
+  });
 
   /// Deletes the report.
   Future<void> remove(PendingReport report);
@@ -118,6 +125,8 @@ class PendingReport {
       ..attempts = attempts
       ..sentId = json['sentId'] as String?
       ..expiresAt = json['expiresAt'] as String?
+      ..held = json['held'] == true
+      ..keyStoredOnServer = json['keyStoredOnServer'] == true
       ..keyPending = json['keyPending'] == true
       ..keyToken = json['keyToken'] is String
           ? json['keyToken'] as String
@@ -146,6 +155,8 @@ class PendingReport {
 
   /// The plan keeps the key and the server does not have it yet.
   bool keyPending = false;
+  bool keyStoredOnServer = false;
+  bool held = false;
 
   /// The server's permission to store the key of this report, for the
   /// retries of [keyPending].
@@ -197,8 +208,8 @@ class PendingReport {
   /// [ReportOutbox.maxPlanAge] from then on.
   Future<void> failed({Duration? retryAfter, bool waitsForPlan = false}) async {
     attempts++;
+    this.waitsForPlan = waitsForPlan;
     if (waitsForPlan) {
-      this.waitsForPlan = true;
       var wait = retryAfter ?? maxPlanWait;
       if (wait.isNegative) wait = Duration.zero;
       if (wait > maxPlanWait) wait = maxPlanWait;
@@ -241,10 +252,15 @@ class PendingReport {
     required String id,
     String? expiresAt,
     required bool keyPending,
+    bool held = false,
+    bool keyStoredOnServer = false,
     required bool shown,
     String? keyToken,
   }) async {
     sentId = id;
+    waitsForPlan = false;
+    this.held = held;
+    this.keyStoredOnServer = keyStoredOnServer;
     this.expiresAt = expiresAt;
     this.keyPending = keyPending;
     this.keyToken = keyPending ? keyToken : null;
@@ -258,8 +274,16 @@ class PendingReport {
 
   /// Saves [shown] and [keyPending] against the latest on-disk state, and
   /// deletes the entry once settled.
-  Future<void> update({bool? shown, bool? keyPending}) =>
-      _store.update(this, shown: shown, keyPending: keyPending);
+  Future<void> update({
+    bool? shown,
+    bool? keyPending,
+    bool? keyStoredOnServer,
+  }) => _store.update(
+    this,
+    shown: shown,
+    keyPending: keyPending,
+    keyStoredOnServer: keyStoredOnServer,
+  );
 
   /// Deletes the report.
   Future<void> remove() => _store.remove(this);
@@ -276,6 +300,8 @@ class PendingReport {
     'nextAt': nextAt.toIso8601String(),
     'sentId': sentId,
     'expiresAt': expiresAt,
+    if (held) 'held': true,
+    if (keyStoredOnServer) 'keyStoredOnServer': true,
     'keyPending': keyPending,
     'keyToken': keyToken,
     'shown': shown,

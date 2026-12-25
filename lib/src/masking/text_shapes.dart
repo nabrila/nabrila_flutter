@@ -141,7 +141,6 @@ List<MaskShape>? _bars(
       ..clear()
       ..add(all);
   }
-  if (!box.attached || !box.hasSize) return null;
   final Matrix4 transform;
   try {
     transform = box.getTransformTo(boundary);

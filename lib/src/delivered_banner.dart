@@ -1,16 +1,14 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
 
 import 'clipboard.dart';
 import 'delivery.dart';
 import 'flow_tokens.g.dart';
 import 'l10n.dart';
+import 'my_reports.dart';
 import 'report_types.dart';
 
 /// Link of a saved report that went out after its flow was closed, shown
-/// over the app until the tester copies, shares or closes it.
+/// over the app until the tester closes it.
 class DeliveredBanner extends StatelessWidget {
   const DeliveredBanner({
     super.key,
@@ -39,20 +37,23 @@ class DeliveredBanner extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  strings.deliveredLater,
+                  result.held ? strings.linkHeld : strings.deliveredLater,
                   style: const TextStyle(
                     color: FlowTokens.floatingIcon,
                     fontSize: 14,
                   ),
                 ),
               ),
-              _action(Icons.copy, strings.copy, () {
-                unawaited(copySecret(result.link));
-                delivery.seen(result);
+              _action(Icons.copy, strings.copy, () async {
+                try {
+                  await copySecret(result.link);
+                } on Object {
+                  return;
+                }
+                await delivery.seen(result);
               }),
-              _action(Icons.ios_share, strings.share, () {
-                SharePlus.instance.share(ShareParams(text: result.link));
-                delivery.seen(result);
+              _action(Icons.ios_share, strings.share, () async {
+                if (await shareLink(result.link)) await delivery.seen(result);
               }),
               _action(
                 Icons.close,

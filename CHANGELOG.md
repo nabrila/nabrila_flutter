@@ -1,3 +1,37 @@
+## 0.8.0
+
+- **Privacy fix.** A log with an `Authorization` header hides the credentials of any
+  scheme. Before, `Authorization: Token …` or `ApiKey …` left the token in sight.
+- **Privacy fix.** `NabrilaMask` covers a custom render box that paints over or behind
+  its children, and a body preview leaves out a credential that is cut in half where
+  the preview ends.
+- **My reports**, in the report screen, lists what this phone sent in the last 31
+  days, each with Copy and Share. Closing the last screen without having copied or
+  shared the link now asks first.
+- A report says when a screen was closed with the phone's own back button or
+  gesture. It leaves no touch behind, so before it looked as if the app had
+  gone back by itself.
+- A report that Nabrila holds, because many arrived at once, now says so and that its
+  link opens when your team releases it. A saved report keeps, after the app
+  restarts, whether its key is stored and why it is waiting.
+- Fixed: a replay that made the report too large stopped the whole report. It goes
+  out without the replay now, with its screenshot.
+- Fixed: the banner of a report sent later took its link as copied or shared even
+  when that failed. On iOS, a copied link leaves the clipboard after five minutes.
+- Fixed: with `captureBodies: true`, the response your app gets keeps its final
+  address and everything `dart:io` puts in it.
+- Fixed: a request closed twice, a Dio response rejected by an interceptor, and an
+  uncaught error in an app that chains `PlatformDispatcher.onError` were written
+  twice. Each is in the report once.
+- Fixed: replacing a route below the visible one changed the current screen of the
+  report, and a call to `HttpClient.open` with an unusual path could go wrong.
+- Fixed: lifting the fingers after zooming a screenshot left a stroke on it.
+- Fixed: the time of events and pictures did not count while the phone was asleep.
+- On a phone that cannot keep up, a picture of a list that barely moved no longer
+  counts towards the limit of three in a row, so the replay does not lose the next one.
+- An app with more than one Flutter engine no longer deletes the replay video that
+  another one is writing, and an Android video that lost pictures is not sent.
+
 ## 0.7.0
 
 - The replay now plays like a video in the viewer. Next to the pictures, the

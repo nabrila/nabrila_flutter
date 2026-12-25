@@ -168,7 +168,6 @@ void main() {
 
   test('scrolling as soon as a screen opens does not make it slow', () {
     final app = _App()..screen('/catalog');
-    final asked = app.now;
     app.move(300);
     app.log.touched(app.now);
     app.move(4000);
@@ -186,7 +185,6 @@ void main() {
     app.move(3000);
     app.engine.rest(500);
     expect(app.screens.last['readyMs'], closeTo(1500, 60));
-    expect(opened, greaterThan(asked));
   });
 
   test('a screen that never stops is never ready', () {
@@ -244,7 +242,7 @@ void main() {
     final phone = (app.report()['phone']! as List).cast<Map>();
     expect(phone.first['cpu'], isNull);
     expect(phone.last, {
-      'tMs': phone.first['tMs']! as int == 0 ? 1000 : phone.last['tMs'],
+      'tMs': (phone.first['tMs']! as int) + 1000,
       'cpu': 35,
       'memoryMb': 210,
       'heat': 2,

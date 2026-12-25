@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'file_store.dart';
 import 'report_types.dart';
 
 export 'report_types.dart' show PendingReport;
@@ -18,7 +19,7 @@ export 'report_types.dart' show PendingReport;
 /// state stays only until the tester has seen the link (and the team plan
 /// has the key), so a link is never lost to the app closing at the wrong
 /// moment.
-class ReportOutbox implements PendingStore {
+class ReportOutbox with SerialStore implements PendingStore {
   ReportOutbox(
     this.dir, {
     DateTime Function()? clock,
@@ -56,17 +57,6 @@ class ReportOutbox implements PendingStore {
   /// the usual one. The newest report is never dropped for it.
   static const int defaultMaxBytes = 10 * 1024 * 1024;
 
-  /// Every write and listing runs one at a time: a listing must never see
-  /// a report halfway written and take it for a broken one, nor sweep the
-  /// temporary file of a write in progress.
-  Future<void> _last = Future.value();
-
-  Future<T> _serial<T>(Future<T> Function() work) {
-    final run = _last.then((_) => work());
-    _last = run.then<void>((_) {}, onError: (_) {});
-    return run;
-  }
-
   @override
   DateTime now() => _clock().toUtc();
 
@@ -80,35 +70,41 @@ class ReportOutbox implements PendingStore {
   );
 
   @override
-  Future<void> save(PendingReport report) => _serial(() async {
+  Future<void> save(PendingReport report) => serial(() async {
     if (!await _stateFile(report.name).exists()) return;
     await _write(report);
   });
 
   @override
-  Future<void> update(PendingReport report, {bool? shown, bool? keyPending}) =>
-      _serial(() async {
-        final latest = await _load(report.name);
-        if (latest == null) return;
-        report
-          ..sentId = latest.sentId
-          ..expiresAt = latest.expiresAt
-          ..shown = latest.shown
-          ..keyPending = latest.keyPending
-          ..keyToken = latest.keyToken
-          ..attempts = latest.attempts
-          ..nextAt = latest.nextAt
-          ..waitsForPlan = latest.waitsForPlan;
-        if (shown != null) report.shown = shown;
-        if (keyPending != null) report.keyPending = keyPending;
-        if (!report.keyPending) report.keyToken = null;
-        if (report.settled) return _deleteFiles(report.name);
-        await _write(report);
-      });
+  Future<void> update(
+    PendingReport report, {
+    bool? shown,
+    bool? keyPending,
+    bool? keyStoredOnServer,
+  }) => serial(() async {
+    final latest = await _load(report.name);
+    if (latest == null) return;
+    report
+      ..sentId = latest.sentId
+      ..expiresAt = latest.expiresAt
+      ..shown = latest.shown
+      ..held = latest.held
+      ..keyStoredOnServer = keyStoredOnServer ?? latest.keyStoredOnServer
+      ..keyPending = latest.keyPending
+      ..keyToken = latest.keyToken
+      ..attempts = latest.attempts
+      ..nextAt = latest.nextAt
+      ..waitsForPlan = latest.waitsForPlan;
+    if (shown != null) report.shown = shown;
+    if (keyPending != null) report.keyPending = keyPending;
+    if (!report.keyPending) report.keyToken = null;
+    if (report.settled) return _deleteFiles(report.name);
+    await _write(report);
+  });
 
   @override
   Future<void> remove(PendingReport report) =>
-      _serial(() => _deleteFiles(report.name));
+      serial(() => _deleteFiles(report.name));
 
   @override
   Future<void> dropEnvelope(PendingReport report) =>
@@ -150,7 +146,7 @@ class ReportOutbox implements PendingStore {
     SealedReport sealed, {
     required String appKey,
     required String endpoint,
-  }) => _serial(() async {
+  }) => serial(() async {
     await dir.create(recursive: true);
     final created = now();
     final name =
@@ -174,7 +170,7 @@ class ReportOutbox implements PendingStore {
 
   /// Every report still waiting or still to be seen, oldest first. Broken
   /// or expired entries are deleted on the way.
-  Future<List<PendingReport>> pending() => _serial(_pending);
+  Future<List<PendingReport>> pending() => serial(_pending);
 
   Future<List<PendingReport>> _pending() async {
     if (!await dir.exists()) return const [];

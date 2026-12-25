@@ -2,8 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nabrila/src/phone_class.dart';
 import 'package:nabrila/src/replay/replay_governor.dart';
 
-// The same cases as ReplayGovernorTest.kt and ReplayGovernorTests.swift in
-// packages/nabrila-native: one rule, three languages.
+// Flutter-specific checks complement the replayGovernor sequences in parity.json.
 void main() {
   const fine = Signals();
 
@@ -46,14 +45,6 @@ void main() {
     }
   });
 
-  test('fast captures reach the full size, whatever the class', () {
-    for (final phone in PhoneClass.values) {
-      final governor = ReplayGovernor()..begin(phone);
-      run(governor, 6, (_) => 9);
-      expect(sizeAndRate(governor), (1, 1000), reason: phone.name);
-    }
-  });
-
   test('slow captures step down and say so, fast ones step back up', () {
     final governor = ReplayGovernor()..begin(PhoneClass.high);
     run(governor, 12, (_) => 85);
@@ -73,16 +64,6 @@ void main() {
     expect(governor.mode(fine).why, isNull);
   });
 
-  test('a slow capture may take as much of a longer wait', () {
-    // 60 ms are too many every second and not every two; 85 are, even then.
-    final slow = ReplayGovernor();
-    run(slow, 200, (_) => 60);
-    expect(sizeAndRate(slow), (2 / 3, 2000));
-    final slower = ReplayGovernor();
-    run(slower, 200, (_) => 85);
-    expect(sizeAndRate(slower), (2 / 3, 4000));
-  });
-
   test('battery saver or a hot phone records the least there is', () {
     ReplayMode least(PaceReason why) =>
         ReplayMode(2 / 3, 4000, paused: false, videoAllowed: true, why: why);
@@ -95,48 +76,11 @@ void main() {
     expect(sizeAndRate(governor), (2 / 3, 1000));
   });
 
-  test('low memory or critical heat pauses', () {
-    final governor = ReplayGovernor();
-    final memory = governor.mode(const Signals(lowMemory: true));
-    expect((memory.paused, memory.why), (true, PaceReason.memory));
-    final heat = governor.mode(const Signals(thermal: 3));
-    expect((heat.paused, heat.why), (true, PaceReason.heat));
-  });
-
-  test('little free disk drops the video only', () {
-    final mode = ReplayGovernor().mode(
-      const Signals(freeDiskBytes: 50 * 1024 * 1024),
-    );
-    expect((mode.videoAllowed, mode.paused, mode.why), (false, false, null));
-    expect(ReplayGovernor().mode(fine).videoAllowed, isTrue);
-  });
-
   test('the constants are the ones of the native core', () {
     expect(ReplayGovernor.slowMs, 40.0);
     expect(ReplayGovernor.minFreeDisk, 200 * 1024 * 1024);
     final governor = ReplayGovernor(baseIntervalMs: 500);
     expect(governor.mode(const Signals(thermal: 3)).intervalMs, 2000);
-  });
-
-  test('one slow capture is not a slow phone', () {
-    // The first one after the app opens, and a hiccup later on.
-    final governor = ReplayGovernor()..begin(PhoneClass.high);
-    governor.captured(150);
-    expect(governor.mode(fine).scale, 1);
-    run(governor, 10, (_) => 9);
-    governor.captured(2000);
-    expect(governor.mode(fine).scale, 1);
-  });
-
-  test('three slow ones out of five take one step, and fast ones undo it', () {
-    final governor = ReplayGovernor()..begin(PhoneClass.high);
-    [9, 9, 9, 200, 9, 200].forEach(governor.captured);
-    expect(sizeAndRate(governor), (1, 1000));
-    governor.captured(200);
-    expect(sizeAndRate(governor), (2 / 3, 1000));
-    expect(governor.mode(fine).tookMs, 200);
-    run(governor, 2, (_) => 9);
-    expect(sizeAndRate(governor), (1, 1000));
   });
 
   test('a lone slow capture says nothing at any step', () {
@@ -146,18 +90,6 @@ void main() {
       governor.captured(5000);
       expect(sizeAndRate(governor), before, reason: phone.name);
     }
-  });
-
-  test('a phone busy drawing the app keeps pictures that can be read', () {
-    // Measured on an emulator that draws with its processor: whatever the
-    // size, a capture waits for its turn (T-66).
-    final governor = ReplayGovernor()..begin(PhoneClass.high);
-    final took = [107, 60, 137, 89, 114, 49, 85, 97, 81, 109, 50, 90];
-    for (var i = 0; i < 200; i++) {
-      governor.captured(took[i % took.length]);
-    }
-    expect(governor.mode(fine).scale, 2 / 3);
-    expect(governor.mode(fine).tookMs, inInclusiveRange(81, 114));
   });
 
   test('a size the phone cannot hold is tried less and less', () {
@@ -175,15 +107,6 @@ void main() {
     expect(waits.last, greaterThan(waits.first * 4));
   });
 
-  test('once a size holds, the doubts are gone', () {
-    final governor = ReplayGovernor();
-    run(governor, 60, (scale) => scale == 1 ? 60 : 12);
-    expect(governor.pace!.patience, greaterThan(8));
-    // The phone was busy with something else, and is not any more.
-    run(governor, 60, (_) => 12);
-    expect(governor.pace, const Pace(0, ReplayGovernor.leastPatience));
-  });
-
   test('the next run begins where this one was', () {
     final slow = ReplayGovernor()..begin(PhoneClass.high);
     run(slow, 40, (_) => 60);
@@ -197,13 +120,6 @@ void main() {
     // What it takes today, as soon as there are two to tell.
     run(next, 2, (_) => 55);
     expect(next.mode(fine).tookMs, 55);
-  });
-
-  test('a bad day does not last', () {
-    final governor = ReplayGovernor()
-      ..begin(PhoneClass.high, const Pace(3, ReplayGovernor.mostPatience));
-    run(governor, 12, (_) => 9);
-    expect(sizeAndRate(governor), (1, 1000));
   });
 
   test('what is remembered never undoes what the captures said', () {

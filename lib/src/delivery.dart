@@ -15,8 +15,6 @@ import 'outbox_drain.dart';
 import 'report_types.dart';
 import 'uploader.dart';
 
-export 'outbox_drain.dart' show OnReportSent;
-
 /// Sends reports so that none is lost (D28): each one is written to the
 /// [ReportOutbox] before its first attempt and deleted only when the server
 /// confirms it (and the tester saw its link) or refuses it for good. A
@@ -187,6 +185,8 @@ class ReportDelivery {
         () async => pending?.markSent(
           id: result.id,
           expiresAt: result.expiresAt,
+          held: result.held,
+          keyStoredOnServer: result.keyStoredOnServer,
           keyPending: result.keyCustodyFailed,
           keyToken: result.keyToken,
           shown: true,

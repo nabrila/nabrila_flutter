@@ -77,7 +77,7 @@ class _AnnotationCanvasState extends State<AnnotationCanvas> {
 
   void _onStart(ScaleStartDetails d, Size size) {
     widget.onBusy?.call(true);
-    if (d.pointerCount > 1) {
+    if (_moving || d.pointerCount > 1) {
       // Flutter ends the one-finger gesture and starts a new one when the
       // second finger lands: the line it left was not meant.
       _dropTouchMark();
@@ -172,7 +172,6 @@ class _AnnotationCanvasState extends State<AnnotationCanvas> {
     _active = null;
     _start = null;
     _lastScreen = null;
-    _moving = false;
     widget.onBusy?.call(false);
   }
 
@@ -184,9 +183,6 @@ class _AnnotationCanvasState extends State<AnnotationCanvas> {
       widget.annotations.removeLast();
       widget.onChanged();
     }
-    _active = null;
-    _start = null;
-    _lastScreen = null;
   }
 
   @override
@@ -242,7 +238,10 @@ class _AnnotationCanvasState extends State<AnnotationCanvas> {
 
   void _lift() {
     _fingers = (_fingers - 1).clamp(0, 10);
-    if (_fingers == 0) _madeThisTouch = null;
+    if (_fingers == 0) {
+      _madeThisTouch = null;
+      _moving = false;
+    }
   }
 }
 

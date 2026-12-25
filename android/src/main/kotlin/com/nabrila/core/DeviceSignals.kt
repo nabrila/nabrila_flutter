@@ -12,7 +12,9 @@ class DeviceSignals(context: Context) {
   private val activity = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
   private val power = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
-  fun read(): Signals = Signals(
+  fun read(): Signals = readVitals().copy(freeDiskBytes = freeDiskBytes())
+
+  internal fun readVitals(): Signals = Signals(
     lowMemory = runCatching {
       val info = ActivityManager.MemoryInfo()
       activity?.getMemoryInfo(info)
@@ -20,7 +22,6 @@ class DeviceSignals(context: Context) {
     }.getOrDefault(false),
     powerSave = runCatching { power?.isPowerSaveMode == true }.getOrDefault(false),
     thermal = runCatching { thermal() }.getOrDefault(0),
-    freeDiskBytes = freeDiskBytes(),
   )
 
   fun freeDiskBytes(): Long? = runCatching { StatFs(app.filesDir.path).availableBytes }.getOrNull()

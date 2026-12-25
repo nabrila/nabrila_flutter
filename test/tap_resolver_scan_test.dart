@@ -1,4 +1,3 @@
-// ignore_for_file: implementation_imports
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nabrila/src/design_widgets.dart';
@@ -53,7 +52,6 @@ class _Seen {
   int masked = 0;
   int fields = 0;
   int hinted = 0;
-  int silent = 0;
 }
 
 final _boundary = GlobalKey();
@@ -361,7 +359,6 @@ void main() {
                 if (got.masked) seen.masked++;
                 if (!got.masked && got.hint != null) seen.hinted++;
                 if (expected.textField) seen.fields++;
-                if (!got.masked && got.hint == null) seen.silent++;
                 // Inside a mask there is never a hint.
                 if (got.masked && got.hint != null) {
                   problems.add('$where: a masked tap kept its hint');

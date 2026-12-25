@@ -1,4 +1,3 @@
-// ignore_for_file: implementation_imports
 import 'dart:typed_data';
 
 import 'package:flutter/rendering.dart';
@@ -193,6 +192,8 @@ void main() {
     await open(tester, const Scaffold(body: Text('Home')));
     showModalBottomSheet<void>(
       context: tester.element(find.text('Home')),
+      // Material versions use different default scrims. Measure a known opacity.
+      barrierColor: Colors.black54,
       builder: (_) => const SizedBox(height: 240, width: double.infinity),
     );
     await rig.play(600);

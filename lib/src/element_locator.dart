@@ -91,7 +91,7 @@ PointedElement locateElement(
     final deepest = _deepestElement(root, path);
     if (deepest == null) return fallback;
     final chosen = _chooseWidget(deepest);
-    final label = resolveTapHint(root, path, typeFallback: false);
+    final label = resolveTap(root, path, typeFallback: false).hint;
     return PointedElement(
       xNorm: x,
       yNorm: y,
@@ -134,7 +134,7 @@ Element? _chooseWidget(Element start) {
   Element? public;
   var steps = 0;
   bool look(Element element) {
-    if (public == null && _isPublic(element.widget)) public = element;
+    if (public == null && isNamedWidget(element.widget)) public = element;
     // Without source locations (release) the first public widget is it.
     if (!kDebugMode) return public == null;
     if (sourceOf(element) == null) {
@@ -152,18 +152,11 @@ Element? _chooseWidget(Element start) {
   return local ?? public;
 }
 
-bool _isPublic(Widget widget) =>
-    (widget is StatelessWidget || widget is StatefulWidget) &&
-    !widget.runtimeType.toString().startsWith('_');
-
 bool _isActionable(Widget widget) =>
     isMaterialControl(widget) || widget is GestureDetector;
 
 String _typeName(Widget widget) {
-  final name = widget.runtimeType.toString();
-  // `Foo<Bar>` is noise for a person reading the report.
-  final generic = name.indexOf('<');
-  final clean = generic > 0 ? name.substring(0, generic) : name;
+  final clean = widgetTypeName(widget);
   return clean.length > _maxWidgetName
       ? clean.substring(0, _maxWidgetName)
       : clean;

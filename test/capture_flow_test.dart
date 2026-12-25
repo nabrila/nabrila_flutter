@@ -165,6 +165,9 @@ void main() {
       await tester.pump();
     }
     await first.up();
+    await second.moveBy(const Offset(30, 10));
+    await tester.pump();
+    await second.moveBy(const Offset(30, 10));
     await second.up();
     await tester.pump();
     expect(_undo(tester).onPressed, isNull);

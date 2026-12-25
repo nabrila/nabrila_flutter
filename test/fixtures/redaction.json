@@ -1,6 +1,10 @@
 {
   "url": [
     {
+      "in": "https://api.example.com/verify/a1b2c3d4e5f6g7h8i9j0k1l2",
+      "out": "https://api.example.com/verify/[REDACTED]"
+    },
+    {
       "in": "https://user:pw@api.example.com:8443/v1/pay?token=abc&page=2&API_KEY=z#frag",
       "out": "https://api.example.com:8443/v1/pay?token=[REDACTED]&page=2&API_KEY=[REDACTED]"
     },
@@ -302,7 +306,19 @@
   "text": [
     {
       "in": "Authorization: Bearer abcdefgh12345678",
-      "out": "Authorization: [REDACTED] [REDACTED]"
+      "out": "Authorization: [REDACTED]"
+    },
+    {
+      "in": "Authorization: Token 9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b",
+      "out": "Authorization: [REDACTED]"
+    },
+    {
+      "in": "authorization=ApiKey password123\nnext",
+      "out": "authorization=[REDACTED]\nnext"
+    },
+    {
+      "in": "Proxy-Authorization: Digest username=\"ana\", response=\"secret\"\r\nnext",
+      "out": "Proxy-Authorization: [REDACTED]\r\nnext"
     },
     {
       "in": "login with password=hunter2&user=ana",

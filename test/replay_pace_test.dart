@@ -131,6 +131,21 @@ void main() {
     File file() => File('${disk.path}/replay/pace.json');
     PaceStore store() => PaceStore(() async => disk);
 
+    test('overlapping saves finish in order and skip repeats', () async {
+      var reads = 0;
+      final saving = PaceStore(() async {
+        reads++;
+        return disk;
+      });
+      await Future.wait([
+        saving.save(const Pace(1, 2)),
+        saving.save(const Pace(1, 2)),
+        saving.save(const Pace(2, 8)),
+      ]);
+      expect(reads, 2);
+      expect(await store().load(), const Pace(2, 8));
+    });
+
     test('between runs', () async {
       expect(await store().load(), isNull);
       await store().save(const Pace(2, 8));
@@ -161,10 +176,15 @@ void main() {
       tester,
     ) async {
       // Reading and writing the file takes several turns of the real world.
-      Future<void> life(AppLifecycleState state) async {
+      Future<void> life(
+        AppLifecycleState state, {
+        bool Function()? done,
+      }) async {
         tester.binding.handleAppLifecycleStateChanged(state);
-        for (var i = 0; i < 8; i++) {
+        // A flushed write may still be waiting for its final rename after 40 ms.
+        for (var i = 0; i < 200; i++) {
           await tester.pump();
+          if (done?.call() ?? i >= 8) return;
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 5)),
           );
@@ -198,7 +218,7 @@ void main() {
       }
       final learned = first.mode;
       expect(learned.intervalMs, isNot(2000));
-      await life(AppLifecycleState.inactive);
+      await life(AppLifecycleState.inactive, done: file().existsSync);
       first.detach();
       expect(file().existsSync(), isTrue);
 

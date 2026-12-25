@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'file_store.dart';
 import 'native_channel.dart';
 import 'uploader.dart';
 
@@ -95,7 +96,8 @@ class RemoteConfig {
       }
       final fresh = await _fetch();
       if (fresh == null) return;
-      await _write(file, fresh..['fetchedAt'] = now.toIso8601String());
+      fresh['fetchedAt'] = now.toIso8601String();
+      await writeAtomic(file, jsonEncode(fresh));
       final nowBlocked = model.isNotEmpty && _blocked(fresh, model);
       if (nowBlocked) {
         if (!wasBlocked) disableReplay();
@@ -115,9 +117,8 @@ class RemoteConfig {
   }
 
   Future<Map<String, Object?>?> _fetch() async {
-    final response = await sendJson(
+    final response = await getConfig(
       client,
-      'GET',
       Uri.parse('$endpoint/api/v1/config'),
       appKey,
     );
@@ -154,13 +155,6 @@ class RemoteConfig {
     } on Object {
       return null;
     }
-  }
-
-  Future<void> _write(File file, Map<String, Object?> config) async {
-    await file.parent.create(recursive: true);
-    final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(jsonEncode(config), flush: true);
-    await tmp.rename(file.path);
   }
 
   static Future<String?> _nativeModel() async {

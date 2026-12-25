@@ -64,7 +64,7 @@ class NabrilaDioInterceptor extends Interceptor {
     final claim = options.extra.remove(_claimKey);
     if (claim is CallClaim) releaseCall(claim);
     final runtime = NabrilaRuntime.current;
-    final watch = options.extra[_watchKey];
+    final watch = options.extra.remove(_watchKey);
     if (runtime == null || watch is! Stopwatch) return;
     final length = int.tryParse(
       response?.headers.value(Headers.contentLengthHeader) ?? '',
@@ -117,8 +117,7 @@ String _encodeHead(Object? data, int limit) {
   final parents = Set<Object>.identity();
   void write(Object? value) {
     if (value is String) {
-      final cut = value.length > limit ? clip(value, limit) : value;
-      out.write(jsonEncode(cut));
+      out.write(jsonEncode(clip(value, limit)));
     } else if (value == null || value is num || value is bool) {
       out.write(jsonEncode(value));
     } else if (value is! List && value is! Map) {

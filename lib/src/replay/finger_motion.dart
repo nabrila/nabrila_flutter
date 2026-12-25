@@ -41,8 +41,6 @@ class FingerMotion {
   static const int _mostAtOnce = 5;
   static const int _mostPoints = 600;
 
-  bool follows(int pointer) => _down.containsKey(pointer);
-
   /// A finger went down at [local], in the pixels of a screen of [size].
   void down(PointerEvent event, Offset local, Size size) {
     if (_down.length >= _mostAtOnce) return;

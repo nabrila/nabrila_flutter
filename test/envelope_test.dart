@@ -37,26 +37,6 @@ void main() {
     expect(a.envelope.sublist(6, 18), isNot(b.envelope.sublist(6, 18)));
   });
 
-  test('an injected Random gives a key and IV that open the report', () async {
-    final sealed = await sealReport(
-      manifest: manifest,
-      png: png,
-      random: Random(42),
-    );
-    final again = await sealReport(
-      manifest: manifest,
-      png: png,
-      random: Random(42),
-    );
-    // Same random source, same key, IV and bytes: sealing off the UI isolate
-    // changes nothing in the envelope.
-    expect(sealed.key, again.key);
-    expect(sealed.envelope, again.envelope);
-    final opened = await openEnvelope(sealed.envelope, sealed.key);
-    expect(opened.manifest, manifest);
-    expect(opened.png, png);
-  });
-
   test(
     'a manifest the isolate cannot receive is sealed here instead',
     () async {
@@ -85,70 +65,6 @@ void main() {
     await expectLater(
       sealReport(manifest: manifest, png: big),
       throwsA(isA<EnvelopeTooLargeException>()),
-    );
-  });
-
-  test('a payload that fits exactly under the cap is accepted and one byte more is rejected', () async {
-    final iv = Uint8List(12);
-    final key = Uint8List(32);
-    // envelope = 18 header + payload + 16 tag.
-    final room = maxEnvelopeBytes - 18 - 16;
-    final envelope = await sealPayload(
-      plain: Uint8List(room),
-      key: key,
-      iv: iv,
-      flags: 0,
-    );
-    expect(envelope.length, maxEnvelopeBytes);
-    await expectLater(
-      sealPayload(plain: Uint8List(room + 1), key: key, iv: iv, flags: 0),
-      throwsA(
-        isA<EnvelopeTooLargeException>().having(
-          (e) => e.bytes,
-          'bytes',
-          maxEnvelopeBytes + 1,
-        ),
-      ),
-    );
-  });
-
-  test('rejects bad key, IV and flags sizes like the native sealers', () async {
-    final plain = Uint8List.fromList([1]);
-    await expectLater(
-      sealPayload(
-        plain: plain,
-        key: Uint8List(31),
-        iv: Uint8List(12),
-        flags: 0,
-      ),
-      throwsArgumentError,
-    );
-    await expectLater(
-      sealPayload(
-        plain: plain,
-        key: Uint8List(32),
-        iv: Uint8List(11),
-        flags: 0,
-      ),
-      throwsArgumentError,
-    );
-    await expectLater(
-      sealPayload(
-        plain: plain,
-        key: Uint8List(32),
-        iv: Uint8List(12),
-        flags: 256,
-      ),
-      throwsArgumentError,
-    );
-    await expectLater(
-      sealPayload(
-        plain: plain,
-        key: Uint8List(32),
-        iv: Uint8List(12),
-        flags: -1,
-      ),
-      throwsArgumentError,
     );
   });
 

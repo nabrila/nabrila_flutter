@@ -14,18 +14,7 @@ import java.io.IOException
 internal class OutboxFiles(val dir: File) {
   /** Writes [bytes] as [name] in one step; replaces what was there. */
   fun write(name: String, bytes: ByteArray) {
-    val target = fileOf(name)
-    dir.mkdirs()
-    val temp = File(dir, "$name$TEMP_SUFFIX")
-    try {
-      FileOutputStream(temp).use { out ->
-        out.write(bytes)
-        out.fd.sync()
-      }
-      if (!temp.renameTo(target)) throw IOException("could not rename $name")
-    } finally {
-      temp.delete()
-    }
+    writeAtomically(fileOf(name), name, bytes)
   }
 
   /** Complete files, oldest name first; temporary files and directories are never listed. */
@@ -62,6 +51,20 @@ internal class OutboxFiles(val dir: File) {
   companion object {
     private const val TEMP_SUFFIX = ".tmp"
     private const val FOLDER = "nabrila-outbox"
+
+    fun writeAtomically(target: File, name: String, bytes: ByteArray) {
+      target.parentFile?.mkdirs()
+      val temp = File(target.parentFile, target.name + TEMP_SUFFIX)
+      try {
+        FileOutputStream(temp).use { out ->
+          out.write(bytes)
+          out.fd.sync()
+        }
+        if (!temp.renameTo(target)) throw IOException("could not rename $name")
+      } finally {
+        temp.delete()
+      }
+    }
 
     /** Private to the app and kept out of backups and device transfers. */
     fun inside(context: Context) = OutboxFiles(File(context.noBackupFilesDir, FOLDER))
