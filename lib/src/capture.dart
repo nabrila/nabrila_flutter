@@ -48,6 +48,10 @@ class ScreenCapture {
     if (!_disposed) await (_bare ??= _encode(image, after: after));
   }
 
+  /// What the PNG with nothing drawn on it weighs, once [prepare] made it;
+  /// null when it could not.
+  Future<int?> get bareBytes async => (await _bare)?.bytes.length;
+
   /// The PNG to send, with [annotations] on it, waiting for the one being
   /// made. Null when the phone cannot make it, not even on a second try: the
   /// report goes without a picture. It never leaves out the [annotations]; it

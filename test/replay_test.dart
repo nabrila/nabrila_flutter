@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -537,6 +538,66 @@ void main() {
     expect((replay['frames']! as List), hasLength(2));
     expect(replay['format'], 'mp4');
   });
+
+  group('the video made before the send', () {
+    final origin = DateTime.utc(2026, 11, 26, 14);
+    ReplayTake take(ReplayCodec codec) => ReplayTake(
+      origin: origin,
+      codec: codec,
+      frames: [
+        for (var i = 0; i < 8; i++)
+          ReplayFrame(
+            at: origin.add(Duration(seconds: i)),
+            bytes: Uint8List(300000),
+            width: 390,
+            height: 844,
+          ),
+      ],
+    );
+
+    test('is made shorter when the drawings leave less room', () async {
+      final codec = _FakeCodec(bytesPerFrame: 250000);
+      final replay = take(codec);
+      expect((await replay.fitting(replayBudget(900000)))!.frames.length, 4);
+      expect(codec.asked, [8, 4]);
+      final sealed = await sealReport(
+        manifest: {'schemaVersion': 1},
+        png: Uint8List(1200000),
+        replay: replay,
+      );
+      expect(sealed.envelope.length, lessThanOrEqualTo(maxEnvelopeBytes));
+      final opened = await openEnvelope(sealed.envelope, sealed.key);
+      final meta = opened.manifest['replay']! as Map<String, Object?>;
+      expect(meta['format'], 'mp4');
+      expect(meta['frames'], hasLength(2));
+      expect(codec.asked, [8, 4, 2]);
+    });
+
+    test('is the whole one again when they leave more', () async {
+      final codec = _FakeCodec(bytesPerFrame: 150000);
+      final replay = take(codec);
+      expect((await replay.fitting(replayBudget(1200000)))!.frames.length, 4);
+      expect((await replay.fitting(replayBudget(300000)))!.frames.length, 8);
+      expect(codec.asked, [8, 4]);
+    });
+
+    testWidgets('gives up on an encoder that hangs, and tries it again', (
+      tester,
+    ) async {
+      final codec = _FakeCodec(bytesPerFrame: 250000, hangsUnder: 8);
+      final replay = take(codec);
+      final early = replay.fitting(replayBudget(900000));
+      final sent = replay.fitting(replayBudget(900000));
+      await tester.pump();
+      expect(codec.asked, [8, 4], reason: 'both wait for the same one');
+      await tester.pump(videoTimeout);
+      expect(await early, isNull);
+      expect(await sent, isNull);
+      unawaited(replay.fitting(replayBudget(900000)));
+      await tester.pump(videoTimeout);
+      expect(codec.asked, [8, 4, 4]);
+    });
+  });
 }
 
 class _PowerSavingCodec extends ReplayCodec {
@@ -545,9 +606,15 @@ class _PowerSavingCodec extends ReplayCodec {
 }
 
 class _FakeCodec extends ReplayCodec {
-  _FakeCodec({this.bytesPerFrame});
+  _FakeCodec({this.bytesPerFrame, this.hangsUnder = 0});
 
   final int? bytesPerFrame;
+
+  /// A video of fewer pictures than these never ends.
+  final int hangsUnder;
+
+  /// How many pictures each video asked for had.
+  final List<int> asked = [];
   List<int>? times;
   int? width;
   int? height;
@@ -566,6 +633,8 @@ class _FakeCodec extends ReplayCodec {
     this.width = width;
     this.height = height;
     this.bitrate = bitrate;
+    asked.add(frames.length);
+    if (frames.length < hangsUnder) return Completer<Uint8List?>().future;
     final size = bytesPerFrame;
     return size == null
         ? Uint8List.fromList([9, 9, 9])

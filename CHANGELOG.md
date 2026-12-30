@@ -1,3 +1,12 @@
+## 0.8.3
+
+- Someone who sends a new report is no longer refused because the saved reports of the
+  team are going out at the same time. The SDK marks an upload that waited in the phone,
+  and the server counts those apart.
+- Send no longer makes the person wait for a second video on a screen full of photos. The
+  whole replay does not fit next to a heavy screenshot, so a shorter video is sent: it is
+  now made while the person writes the note, and not after they press Send.
+
 ## 0.8.2
 
 - **Privacy fix.** A `data:` URL inside a log line, a body, a path, a query value or a

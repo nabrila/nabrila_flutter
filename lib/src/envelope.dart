@@ -63,6 +63,10 @@ Uint8List buildPayload(
 /// replay frames are fitted into [maxEnvelopeBytes].
 const int replayReserveBytes = 96 * 1024;
 
+/// What a screenshot of [pngBytes] leaves for the replay.
+int replayBudget(int pngBytes) =>
+    maxEnvelopeBytes - replayReserveBytes - pngBytes;
+
 Uint8List randomBytes(int length, [Random? random]) {
   final source = random ?? Random.secure();
   return Uint8List.fromList(
@@ -141,8 +145,7 @@ Future<SealedReport> sealReport({
   final original = manifest;
   var blobs = const <Uint8List>[];
   if (replay != null && replay.frames.isNotEmpty) {
-    final budget = maxEnvelopeBytes - replayReserveBytes - (png?.length ?? 0);
-    final packed = await _packReplay(replay, budget);
+    final packed = await _packReplay(replay, replayBudget(png?.length ?? 0));
     if (packed != null) {
       blobs = packed.blobs;
       // The replay follows the screenshot in the payload.
@@ -321,12 +324,7 @@ Future<({List<Uint8List> blobs, Map<String, Object?> meta})?> _packReplay(
     final since? => max(0, since.difference(replay.origin).inMilliseconds),
     null => null,
   };
-  var video = await replay.video();
-  // Too long for the budget: keep halving to the newest frames.
-  while (video != null && video.bytes.length > budget) {
-    final fewer = video.frames.length ~/ 2;
-    video = fewer < 2 ? null : await replay.video(newest: fewer);
-  }
+  var video = await replay.fitting(budget);
   // Some encoders (Android's software one, for instance) ignore the quality
   // asked for; a video heavier than its own frames is not worth sending.
   if (video != null &&

@@ -282,6 +282,7 @@ class OutboxDrain {
         appKey: pending.appKey,
         sealed: sealed,
         keepKeyOnDevice: keepKeyOnDevice,
+        saved: true,
         clock: _clock,
       );
       if (before != epoch) return true;

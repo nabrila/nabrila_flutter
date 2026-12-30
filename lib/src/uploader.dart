@@ -50,6 +50,11 @@ class UploadException implements Exception {
 /// Header that proves a key upload belongs to the report it names.
 const String keyTokenHeader = 'X-Nabrila-Key-Token';
 
+/// Marks an upload from the outbox, and the question before it: the server
+/// counts them apart, so a team whose saved reports all go at once does not
+/// use up the minute of whoever sends a new one.
+const Map<String, String> _savedHeader = {'X-Nabrila-Saved': '1'};
+
 /// Longest silence allowed while sending or receiving: a link that stops
 /// moving is cut then, however long the whole upload may take.
 const Duration idleTimeout = Duration(seconds: 30);
@@ -65,12 +70,14 @@ const int _maxReplyBytes = 64 * 1024;
 ///
 /// With [keepKeyOnDevice] the key is never sent, whatever the server says.
 /// The key also stays when the server asks for it without a `keyToken`.
+/// [saved] says that the report waited in the outbox ([_savedHeader]).
 Future<UploadResult> uploadReport({
   required http.Client client,
   required String endpoint,
   required String appKey,
   required SealedReport sealed,
   bool keepKeyOnDevice = false,
+  bool saved = false,
   Duration idle = idleTimeout,
   DateTime Function()? clock,
 }) async {
@@ -81,6 +88,7 @@ Future<UploadResult> uploadReport({
     appKey,
     sealed.envelope,
     idle: idle,
+    headers: saved ? _savedHeader : const {},
   );
   if (response.statusCode != 201 && response.statusCode != 200) {
     throw _failure(response, (clock ?? DateTime.now)());
@@ -156,6 +164,7 @@ Future<void> askForRoom({
     Uri.parse('$endpoint/api/v1/reports'),
     appKey,
     Uint8List(1),
+    headers: _savedHeader,
   );
   final refusal = _failure(response, (clock ?? DateTime.now)());
   if (refusal.retryable) throw refusal;

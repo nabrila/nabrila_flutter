@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -35,13 +36,35 @@ class ReplayTake {
   final ReplayCodec _codec;
   Future<ReplayVideo?>? _video;
 
+  /// The videos of only the last frames, by how many go in.
+  final Map<int, Future<ReplayVideo?>> _shorter = {};
+
   /// The frames as one H.264 video, or null without the native encoder.
   /// Called as soon as the report sheet opens, so the video is usually
   /// ready by the time the person taps send; later calls reuse it. With
-  /// [newest], only that many of the last frames go in, and nothing is kept.
+  /// [newest], only that many of the last frames go in: one that could not
+  /// be made is tried again by the next call.
   Future<ReplayVideo?> video({int? newest}) {
-    if (newest != null) return _build(newest);
-    return _video ??= _build(null);
+    if (newest == null) return _video ??= _build(null);
+    return _shorter[newest] ??= _build(newest).then((video) {
+      if (video == null) unawaited(_shorter.remove(newest));
+      return video;
+    });
+  }
+
+  /// The video to send in at most [budget] bytes: while it is too long, it
+  /// keeps halving to the newest frames. The flow calls it before the send, with
+  /// what the screenshot leaves, so the send finds the video made; the
+  /// drawings change that, and the send may need one more. [wanted], asked
+  /// before each shorter video, says whether anybody still waits for it.
+  Future<ReplayVideo?> fitting(int budget, {bool Function()? wanted}) async {
+    var fit = await video();
+    while (fit != null && fit.bytes.length > budget) {
+      final fewer = fit.frames.length ~/ 2;
+      if (fewer < 2 || !(wanted?.call() ?? true)) return null;
+      fit = await video(newest: fewer);
+    }
+    return fit;
   }
 
   Future<ReplayVideo?> _build(int? newest) async {

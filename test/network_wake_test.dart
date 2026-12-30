@@ -47,6 +47,9 @@ void main() {
   /// whether the request being answered is one.
   late int asked;
   late bool asking;
+
+  /// `X-Nabrila-Saved` of every request, in order.
+  late List<String> marks;
   late List<ReportDelivery> open;
 
   setUp(() {
@@ -55,6 +58,7 @@ void main() {
     answer = _offline;
     tried = [];
     asked = 0;
+    marks = [];
     open = [];
   });
   tearDown(() {
@@ -69,6 +73,7 @@ void main() {
   ReportDelivery delivery() {
     final d = ReportDelivery(
       client: MockClient((request) async {
+        marks.add('${request.method} ${request.headers['X-Nabrila-Saved']}');
         asking = request.bodyBytes.length == 1;
         asking ? asked++ : tried.add(request.bodyBytes.first);
         final response = answer();
@@ -183,6 +188,23 @@ void main() {
       await d.send(ReportShipment(), () async => sealed(9));
       await d.drain();
       expect(tried, [9, 0, 1, 2]);
+    });
+
+    test('only the outbox and its question are marked as saved', () async {
+      await save(1);
+      answer = () => http.Response(
+        '{"id":"r1","keyCustody":"server","keyToken":"tok"}',
+        asking || marks.last.startsWith('POST') ? 201 : 204,
+      );
+      final d = delivery();
+      await d.send(ReportShipment(), () async => sealed(9));
+      await d.drain();
+      expect(marks, ['POST null', 'PUT null', 'POST 1', 'PUT null']);
+      await save(1);
+      marks.clear();
+      answer = _offline;
+      await delivery().wake();
+      expect(marks, ['POST 1']);
     });
 
     test('a report that reaches another server does not wake them', () async {

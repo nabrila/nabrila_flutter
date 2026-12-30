@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'annotation_canvas.dart';
@@ -297,6 +299,16 @@ class _CaptureFlowState extends State<_CaptureFlow> {
     }
   }
 
+  /// Next to a heavy screenshot (a screen full of photos) the whole video does
+  /// not fit. Whoever goes on to say what happened is about to send, so the
+  /// shorter one is made while they write and not after they press send.
+  /// Closing from the drawing costs nothing.
+  Future<void> _fitVideo() async {
+    final png = await widget.capture.bareBytes;
+    if (png == null || !mounted) return;
+    await widget.replay?.fitting(replayBudget(png), wanted: () => mounted);
+  }
+
   Future<SealedReport> _seal() async {
     final png = await widget.capture.toSend(_annotations);
     return sealReport(
@@ -390,7 +402,10 @@ class _CaptureFlowState extends State<_CaptureFlow> {
     onPoint: _point,
     onClearPoint: () => setState(() => _pointed = null),
     onClose: _requestClose,
-    onNext: () => _toStep(1),
+    onNext: () {
+      _toStep(1);
+      unawaited(_fitVideo());
+    },
   );
 
   Widget _describeStep() => DescribeStep(
