@@ -3,20 +3,26 @@ import 'dart:async';
 import 'native_channel.dart';
 
 /// Runs [work] with time granted by iOS to finish it in the background
-/// (about 30 seconds). Android keeps a backgrounded app running anyway.
+/// (about 30 seconds). Android keeps a backgrounded app running anyway. The
+/// time is asked for first, and [work] does not wait for the answer.
 Future<T> runInBackground<T>(Future<T> Function() work) async {
-  int? task;
-  try {
-    task = await nativeApi.beginBackground();
-  } on Object {
-    task = null;
-  }
+  final asked = _beginBackground();
   try {
     return await work();
   } finally {
-    if (task != null) {
-      unawaited(nativeApi.endBackground(task).catchError((_) {}));
-    }
+    unawaited(
+      asked.then((task) async {
+        if (task != null) await quietly(() => nativeApi.endBackground(task));
+      }),
+    );
+  }
+}
+
+Future<int?> _beginBackground() async {
+  try {
+    return await nativeApi.beginBackground();
+  } on Object {
+    return null;
   }
 }
 

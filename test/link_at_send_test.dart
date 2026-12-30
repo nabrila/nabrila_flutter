@@ -82,8 +82,12 @@ class _Slow {
   });
 }
 
-Future<void> _settle() async {
-  for (var i = 0; i < 40; i++) {
+/// Lets what is running go on for a moment. With [until], as long as that takes:
+/// the hash of a report runs in another isolate, slow to start on a busy machine.
+Future<void> _settle({bool Function()? until}) async {
+  final waited = Stopwatch()..start();
+  for (var i = 0; i < 40 || !(until?.call() ?? true); i++) {
+    if (waited.elapsed > const Duration(seconds: 20)) return;
     await Future<void>.delayed(const Duration(milliseconds: 2));
   }
 }
@@ -309,10 +313,10 @@ void main() {
     await _settle();
     expect(links, isEmpty);
     server.let(2);
-    await _settle();
+    await _settle(until: () => timers.isNotEmpty);
     second();
     server.let(1);
-    await _settle();
+    await _settle(until: () => links.isNotEmpty);
 
     final at = now.millisecondsSinceEpoch ~/ 1000;
     expect(links.single.link, 'https://nabrila.com/r/$_id#k=$_key&at=$at');
@@ -432,10 +436,10 @@ void main() {
       );
       await _settle();
       server.let(2);
-      await _settle();
+      await _settle(until: () => timers.isNotEmpty);
       second();
       server.let(1);
-      await _settle();
+      await _settle(until: () => links.isNotEmpty);
       expect(links, hasLength(1));
       d.close(shipment, linkTaken: linkTaken);
       // The app goes to the background and comes back, and a round runs.
@@ -445,11 +449,16 @@ void main() {
       return (d, sending);
     }
 
-    Future<void> arrives(_Slow server, Future<DeliveryOutcome> sending) async {
+    /// The report gets there; with [told], until the app hears of it.
+    Future<void> arrives(
+      _Slow server,
+      Future<DeliveryOutcome> sending, {
+      ReportDelivery? told,
+    }) async {
       server.let(99);
       server.answer.complete();
       await sending;
-      await _settle();
+      await _settle(until: () => told?.delivered.value.isNotEmpty ?? true);
     }
 
     test('it is sent once, and nobody is told of a link they have', () async {
@@ -470,10 +479,32 @@ void main() {
       final shipment = ReportShipment();
       final sending = d.send(shipment, () async => _sealed);
       server.let(2);
-      await _settle();
+      await _settle(until: () => server.posts == 1);
       d.close(shipment, linkTaken: false);
       await _settle();
-      await arrives(server, sending);
+      await arrives(server, sending, told: d);
+      expect(server.posts, 1);
+      expect(d.delivered.value.single.id, _id);
+      d.dispose();
+    });
+
+    test('before it was saved: they are told, and it is sent once', () async {
+      final server = _Slow();
+      final d = delivery(server);
+      final shipment = ReportShipment();
+      final making = Completer<SealedReport>();
+      final links = <EarlyLink>[];
+      final sending = d.send(
+        shipment,
+        () => making.future,
+        onEarlyLink: links.add,
+      );
+      d.close(shipment, linkTaken: false);
+      making.complete(_sealed);
+      await _settle(until: () => server.posts == 1);
+      await d.wake();
+      await arrives(server, sending, told: d);
+      expect(links, isEmpty);
       expect(server.posts, 1);
       expect(d.delivered.value.single.id, _id);
       d.dispose();
@@ -482,7 +513,7 @@ void main() {
     test('whoever left without the link is told', () async {
       final server = _Slow();
       final (d, sending) = await closed(server, linkTaken: false);
-      await arrives(server, sending);
+      await arrives(server, sending, told: d);
       expect(d.delivered.value.single.linkChanged, isFalse);
       d.dispose();
     });
@@ -490,7 +521,7 @@ void main() {
     test('another id: they are told the link changed', () async {
       final server = _Slow()..body = {'id': 'other', 'keyCustody': 'none'};
       final (d, sending) = await closed(server);
-      await arrives(server, sending);
+      await arrives(server, sending, told: d);
       final told = d.delivered.value.single;
       expect((told.id, told.linkChanged), ('other', true));
       d.dispose();
@@ -505,7 +536,7 @@ void main() {
       final server = _Slow()
         ..body = {'id': _id, 'keyCustody': 'none', 'held': true};
       final (d, sending) = await closed(server);
-      await arrives(server, sending);
+      await arrives(server, sending, told: d);
       expect(d.delivered.value.single.held, isTrue);
       d.dispose();
     });
@@ -534,13 +565,14 @@ void main() {
     Future<DeliveryOutcome> untilCut() async {
       server.cut = false;
       server._room = 0;
+      final before = links.length;
       final sending = send();
       await _settle();
       server.let(2);
-      await _settle();
+      await _settle(until: () => timers.isNotEmpty);
       second();
       server.let(1);
-      await _settle();
+      await _settle(until: () => links.length > before);
       server.cutNow();
       return sending;
     }
@@ -574,10 +606,10 @@ void main() {
         .send(ReportShipment(), () async => _sealed, onEarlyLink: links.add);
     await _settle();
     server.let(2);
-    await _settle();
+    await _settle(until: () => timers.isNotEmpty);
     second();
     server.let(99);
-    await _settle();
+    await _settle(until: () => links.isNotEmpty);
     server.answer.complete();
     final outcome = await sending;
     expect(links, hasLength(1));

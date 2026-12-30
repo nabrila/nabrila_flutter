@@ -1,3 +1,11 @@
+## 0.8.6
+
+- On iOS, a report still being made when the person leaves the app right after Send now has
+  time to reach the phone's storage. Before, that time was asked for only once the upload
+  began, so iOS could close the app first and the report was lost.
+- If the report screen goes away before the report is saved in the phone, its link is shown
+  when it goes out.
+
 ## 0.8.5
 
 - The link can be copied and shared while the report is still being sent, instead of only

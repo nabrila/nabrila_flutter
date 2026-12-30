@@ -129,7 +129,15 @@ class ReportDelivery {
     ReportShipment shipment,
     Future<SealedReport> Function() seal, {
     void Function(EarlyLink early)? onEarlyLink,
-  }) async {
+    // The person may leave the app right after Send: iOS is asked for the time
+    // from here, or the report would not be on the phone yet.
+  }) => runInBackground(() => _send(shipment, seal, onEarlyLink));
+
+  Future<DeliveryOutcome> _send(
+    ReportShipment shipment,
+    Future<SealedReport> Function() seal,
+    void Function(EarlyLink early)? onEarlyLink,
+  ) async {
     final SealedReport sealed;
     try {
       sealed = shipment.sealed ??= await seal();
@@ -139,6 +147,11 @@ class ReportDelivery {
     // On disk before the first byte goes out: a cut, a timeout or the app
     // being closed never loses the report.
     shipment.pending ??= await keep(sealed);
+    final pending = shipment.pending;
+    if (shipment.closed && pending != null) {
+      // Closed while it was being made: they are told when it is out.
+      _released.add(pending.name);
+    }
     final going = onEarlyLink == null || shipment.closed
         ? null
         : _earlyLink(shipment, onEarlyLink);
@@ -250,7 +263,7 @@ class ReportDelivery {
     SealedReport sealed,
     PendingReport? pending, {
     UploadGoing? going,
-  }) => runInBackground(() async {
+  }) async {
     if (pending == null) return _deliver(sealed, pending, going);
     _sending.add(pending.name);
     try {
@@ -259,7 +272,7 @@ class ReportDelivery {
       _sending.remove(pending.name);
       if (_released.remove(pending.name)) _drain.release(pending);
     }
-  });
+  }
 
   Future<DeliveryOutcome> _deliver(
     SealedReport sealed,
