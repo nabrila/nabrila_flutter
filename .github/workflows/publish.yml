@@ -11,12 +11,11 @@ on:
 permissions: {}
 
 jobs:
-  publish:
+  checks:
     runs-on: ubuntu-latest
-    environment: pub.dev
+    timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,8 +23,6 @@ jobs:
       - name: The tag names the version in pubspec.yaml
         run: |
           test "v$(sed -n 's/^version: *//p' pubspec.yaml)" = "$GITHUB_REF_NAME"
-      # Asks GitHub for the OIDC token and hands it to `dart pub`, which Flutter's Dart uses too.
-      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
@@ -40,4 +37,27 @@ jobs:
       - run: |
           dart pub global activate pana 0.23.19
           dart pub global run pana --no-warning --exit-code-threshold 0 .
+
+  # A job of its own: the OIDC token expires a few minutes after setup-dart asks for it, and the
+  # checks take longer than that (0.8.1 failed twice with "invalid timestamps").
+  publish:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pub.dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Asks GitHub for the OIDC token and hands it to `dart pub`, which Flutter's Dart uses too.
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          # The newest version CI tests (ci.yml). Raised on purpose, never by a new stable.
+          flutter-version: 3.50.1
+      - run: flutter pub get
       - run: dart pub publish --force
