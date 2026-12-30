@@ -1,5 +1,6 @@
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -227,6 +228,114 @@ void main() {
       same({'token': 'a' * length, 'b': 1});
       same(['token=${'a' * length}', rows(300)]);
     }
+  });
+
+  group('the shared redaction cases, through Dio', () {
+    dynamic fixture(String name) =>
+        jsonDecode(File('test/fixtures/$name.json').readAsStringSync());
+    final cases = fixture('redaction') as Map<String, dynamic>;
+    final fuzz = (fixture('redaction-fuzz') as List)
+        .cast<Map<String, dynamic>>();
+    Iterable<String> inputs(String group) =>
+        (cases[group] as List).map((c) => (c as Map)['in']).whereType<String>();
+
+    // Read one way by its own and another inside a longer text, once.
+    const odd = [
+      'Bearer\u00a0abcdefgh12345', 'basic\u2028abcdefgh12345', //
+      'data%3aimage/svg%2c<svg a>', 'dAta:image/png;base64,AAAABBBB',
+      "token: '",
+      'token: "',
+      "token: ' ]",
+      'token: " ]',
+      'token:',
+      'token= ',
+      'token=[',
+      'token={',
+      'authorization:', 'cookie=a;', r'token: \', ':x', '= x', "'",
+      '{"password":"a b","n":[1', r'{\"token\":\"abc\"}', '\uD83D', '',
+    ];
+
+    /// Every place a text can have in a body.
+    List<Object> bodiesOf(String text) => [
+      // Next to nothing else that makes the walk read on.
+      {'a': text, 'b': "it's"},
+      {'a': text, "it's": "'", 'data': 'Bearer data: ata%3 eyJ @ = :'},
+      {text: 1, 'b': '"', 'c': "']}"},
+      [
+        {
+          'deep': [text, 'next'],
+        },
+        jsonEncode({'text': text}),
+        '$text$text',
+        "it's",
+      ],
+    ];
+
+    /// The same body on each side of every limit: whole, stopped early under
+    /// 200,000 characters, and over it.
+    Iterable<Object> sizesOf(Object body) sync* {
+      final fill = rows(320);
+      yield body;
+      yield {'body': body, 'rows': fill};
+      yield {'body': body, 'rows': fill, 'z': 'z' * maxParsedBody};
+      // The first cut goes through it.
+      yield {'z': 'z' * 7960, 'body': body, 'rows': fill};
+      yield {'z': 'z' * 7960, 'body': body, 'rows': fill, 'y': 'y' * 200000};
+    }
+
+    test('read the same as an object and as text', () {
+      final texts = {
+        ...odd,
+        for (final group in ['text', 'body', 'url', 'name']) ...inputs(group),
+        for (final name in inputs('name')) '$name: x, y',
+        for (final c in fuzz) c['in'] as String,
+      };
+      expect(texts.length, greaterThan(300));
+      for (final text in texts) {
+        for (final body in bodiesOf(text).expand(sizesOf)) {
+          expect(preview(body), reference(body), reason: jsonEncode(text));
+        }
+      }
+    });
+
+    test('bodies already decoded give the answer both SDKs share', () {
+      var seen = 0;
+      for (final c in cases['body'] as List) {
+        final Object? body;
+        try {
+          body = jsonDecode((c as Map)['in'] as String);
+        } on Object {
+          continue;
+        }
+        if (body is! Map && body is! List) continue;
+        seen++;
+        expect(preview(body), c['out'], reason: '${c['in']}');
+      }
+      expect(seen, greaterThan(5));
+    });
+
+    test('nothing an earlier version hid is shown', () {
+      for (final c in fuzz) {
+        for (final size in [0, maxParsedBody]) {
+          final shown = preview({
+            'text': c['in'],
+            'rows': rows(320),
+            'z': 'z' * size,
+          });
+          for (final mark in (c['hidden'] as List).cast<String>()) {
+            expect(shown, isNot(contains(mark)), reason: '${c['in']}');
+          }
+        }
+      }
+    });
+  });
+
+  test('a token after a no-break space is hidden in a huge body', () {
+    const text = 'Bearer\u00a0abcdefgh12345';
+    final body = {'a': text, text: 1, 'rows': rows(20000)};
+    expect(preview(body), startsWith('{"a":"Bearer [REDACTED]","Bearer [RED'));
+    expect(preview(body), isNot(contains('abcdefgh')));
+    same(body);
   });
 
   test('random bodies give the same preview', () {

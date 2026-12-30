@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'events.dart' show clip;
+import 'json_preview.dart' show redactedJson;
 
 /// Placeholder that replaces anything sensitive before it leaves memory.
 const String redacted = '[REDACTED]';
@@ -94,7 +95,8 @@ bool _judgeName(String name) {
   return false;
 }
 
-final RegExp _mediaType = RegExp(r'^[\w.+-]+/[\w.+-]+');
+final RegExp _dataScheme = RegExp('data:', caseSensitive: false);
+final RegExp _mediaType = RegExp(r'^[\w.+-]+/[\w.+-]+(?=;|$)');
 final RegExp _base64Mark = RegExp(r';base64$', caseSensitive: false);
 
 /// A `data:` URL is the file itself (a photo, with where it was taken): only
@@ -124,7 +126,7 @@ String sanitizeUrl(Uri uri) {
     port: uri.hasPort ? uri.port : null,
   ).toString();
   // Built by hand: `Uri(path:)` would escape the brackets of the marker.
-  final base = '$origin${uri.path.split('/').map(redactPathSegment).join('/')}';
+  final base = '$origin${redactPath(uri.path)}';
   return query == null ? base : '$base?$query';
 }
 
@@ -149,8 +151,59 @@ bool _looksLikeSecret(String text) {
   return token ||
       (text.startsWith('eyJ') && text.contains('.')) ||
       _email.hasMatch(text) ||
-      _authScheme.hasMatch(text);
+      _authScheme.hasMatch(text) ||
+      _dataUrlAt(text) >= 0;
 }
+
+/// A `data:` URL inside a text, written as it is or percent-encoded: its
+/// header, and the file in it. Base64 goes on over line breaks (Android wraps
+/// it at 76 characters); any other file ends at a space or a quote or, when it
+/// is markup nobody encoded, with the line.
+final RegExp _dataUrl = RegExp(
+  r'''(data(?::|%3a)[^,:\r\n"'<>]{0,250}?(?:;|%3b) ?base64 ?(?:,|%2c))(?:[\w+/=%\\-]+(?:\s+[\w+/=%\\-]{16,})*|(?:\s+[\w+/=%\\-]{16,})+)'''
+  r'''|(data(?::|%3a)[a-z][\w.+-]{0,63}(?:\\{0,3}/|%2f)[\w.+-]{1,127}(?:(?:;|%3b)[^,:\r\n"'<>]{0,200}?)?(?:,|%2c))(?:[^\s"'<]+(?:<[^\r\n]*)?|<[^\r\n]*)''',
+  caseSensitive: false,
+);
+
+/// What a text has that a slower pattern looks for.
+const int _hasSeparator = 1, _hasAt = 2, _mayHoldDataUrl = 4, _hasOddSpace = 8;
+
+/// Those marks, in one pass: it runs on every text, and most have none.
+int _marksOf(String text) {
+  var marks = 0;
+  final n = text.length;
+  for (var i = 0; i < n; i++) {
+    final c = text.codeUnitAt(i);
+    if (c > 0x40 /* @ */ ) {
+      if (c >= 0xa0) marks |= _hasOddSpace;
+      continue;
+    }
+    if (c == 0x0b || c == 0x0c) {
+      marks |= _hasOddSpace;
+    } else if (c == 0x40) {
+      marks |= _hasAt;
+    } else if (c == 0x3d /* = */ ) {
+      marks |= _hasSeparator;
+    } else if (c == 0x3a /* : */ ) {
+      marks |= _hasSeparator;
+      if (_endsInData(text, i)) marks |= _mayHoldDataUrl;
+    } else if (c == 0x25 /* % */ && _endsInData(text, i)) {
+      marks |= _mayHoldDataUrl;
+    }
+  }
+  return marks;
+}
+
+/// Whether the text before [end] is the `data` of a URL.
+bool _endsInData(String text, int end) =>
+    end >= 4 &&
+    (text.startsWith('ata', end - 3) || text.startsWith('ATA', end - 3));
+
+/// The shortest text with one is `data:a/b,c`.
+int _dataUrlAt(String text) =>
+    text.length >= 10 && _marksOf(text) & _mayHoldDataUrl != 0
+    ? text.indexOf(_dataUrl)
+    : -1;
 
 /// A path segment that is a credential or a person, not a route: a JWT
 /// (`/reset/eyJ…`), a long mixed token (reset links, API keys) or an email.
@@ -163,6 +216,16 @@ String redactPathSegment(String segment) {
     text = segment;
   }
   return _looksLikeSecret(text) ? redacted : segment;
+}
+
+/// A path with those segments redacted. A `data:` URL in it has slashes of
+/// its own, so it ends there.
+String redactPath(String path) {
+  final segments = path.split('/').map(redactPathSegment);
+  final at = _dataUrlAt(path);
+  if (at < 0) return segments.join('/');
+  final before = path.substring(0, at).split('/').length - 1;
+  return [...segments.take(before), redacted].join('/');
 }
 
 String _decodeQuery(String raw) {
@@ -213,6 +276,8 @@ Map<String, String> sanitizeHeaders(Map<String, Iterable<String>> headers) {
 
 String _sanitizeUrlText(String value) {
   final trimmed = value.trim();
+  final data = _dataScheme.matchAsPrefix(trimmed);
+  if (data != null) return _sanitizeDataUrl(trimmed.substring(data.end));
   const dummy = 'https://nabrila.invalid';
   final prefixes = trimmed.startsWith('/')
       ? [if (trimmed.startsWith('//')) 'https:', dummy]
@@ -245,7 +310,7 @@ String? sanitizeBody(String? body) {
     if (jsonLike && !_jsonCloser.hasMatch(text.trimRight())) {
       throw const FormatException('cut JSON');
     }
-    result = _redactedJson(jsonDecode(text));
+    result = redactedJson(jsonDecode(text));
   } on Object {
     // JSON cut at the preview limit does not parse: its pairs are still
     // cleaned, and every fallback goes through [redactText] last.
@@ -261,42 +326,15 @@ String? sanitizeBody(String? body) {
 
 final RegExp _jsonCloser = RegExp(r'[}\]]$');
 
-/// The first [_maxBodyPreview] characters of the redacted JSON, as
-/// `jsonEncode` writes it, without walking what would be cut off anyway.
-String _redactedJson(Object? root) {
-  final out = StringBuffer();
-  void write(Object? value) {
-    if (value is String) {
-      out.write(jsonEncode(redactText(value)));
-    } else if (value is List) {
-      out.write('[');
-      for (var i = 0; i < value.length && out.length <= _maxBodyPreview; i++) {
-        if (i > 0) out.write(',');
-        write(value[i]);
-      }
-      out.write(']');
-    } else if (value is Map) {
-      out.write('{');
-      var comma = '';
-      for (final entry in value.entries) {
-        if (out.length > _maxBodyPreview) break;
-        final key = '${entry.key}';
-        out.write('$comma${jsonEncode(key)}:');
-        comma = ',';
-        if (isSensitiveName(key)) {
-          out.write(jsonEncode(redacted));
-        } else {
-          write(entry.value);
-        }
-      }
-      out.write('}');
-    } else {
-      out.write(jsonEncode(value));
-    }
+/// A JSON key as a preview shows it. One of letters, digits, `_` and `-` holds
+/// nothing to redact, and neither does one shorter than `id=1`.
+String redactKey(String key) {
+  if (key.length < 4) return key;
+  for (var i = 0; i < key.length; i++) {
+    final c = key.codeUnitAt(i);
+    if (c == 0x2e /* . */ || !_isNameChar(c)) return redactText(key);
   }
-
-  write(root);
-  return out.toString();
+  return key;
 }
 
 enum _BodyShape { json, form, text }
@@ -472,6 +510,12 @@ final RegExp _jwtOrRun = RegExp(
   r'\beyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]*)+)?',
 );
 
+/// A JWT right after a line break, in JSON read as text: the `n` of the break is
+/// stuck to it.
+final RegExp _escapedJwt = RegExp(
+  r'(?<=\\[bfnrt])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]*)+',
+);
+
 String _redactJwt(Match match) {
   final run = match[0]!;
   return run.contains('.') ? redacted : run;
@@ -485,6 +529,9 @@ final RegExp _email = RegExp(
 );
 
 final RegExp _cookie = RegExp('cookie', caseSensitive: false);
+
+bool _isAuthorization(String name) =>
+    name.toLowerCase().endsWith('authorization');
 
 final RegExp _authHint = RegExp(r'(?:bearer|basic)\s', caseSensitive: false);
 
@@ -506,6 +553,7 @@ bool _isBareStop(int c) =>
     c == 0x7d /* } */ ||
     c == 0x5d /* ] */;
 
+bool _isSeparator(int c) => c == 0x3a /* : */ || c == 0x3d /* = */;
 bool _isQuote(int c) => c == 0x22 /* " */ || c == 0x27 /* ' */;
 bool _isOpener(int c) => c == 0x5b /* [ */ || c == 0x7b /* { */;
 
@@ -578,16 +626,176 @@ int _scanNestedEnd(String text, int start, int depth) {
   return text.length;
 }
 
+/// A part of the text to hide, the quote it opened with, and whether it is the
+/// rest of a line.
+typedef _Range = ({int start, int end, String wrap, bool line});
+
+/// What else to hide after a value, from `at`: the value of `name`, a sensitive
+/// name that was read as a value, and the rest of the line when it is an
+/// authorization. With no name, only the line.
+typedef _Tail = ({int at, String name});
+
+/// The sensitive name that ends the value from [start] to [valEnd], or ''.
+/// After `token:` with nothing in it, `password:` of the next line is read as
+/// its value: what follows is still a password.
+String _nameAtEnd(String text, int start, int valEnd) {
+  var end = valEnd;
+  if (!_isSeparator(text.codeUnitAt(end - 1))) {
+    var after = valEnd;
+    while (after < text.length && _isPairWs(text.codeUnitAt(after))) {
+      after++;
+    }
+    if (after >= text.length || !_isSeparator(text.codeUnitAt(after))) {
+      return '';
+    }
+  }
+  for (; end > start; end--) {
+    final c = text.codeUnitAt(end - 1);
+    if (!_isSeparator(c) && !_isQuote(c) && c != 0x5c /* \ */ ) break;
+  }
+  var from = end;
+  while (from > start &&
+      end - from < 64 &&
+      _isNameChar(text.codeUnitAt(from - 1))) {
+    from--;
+  }
+  final name = text.substring(from, end);
+  return name.length >= 2 && isSensitiveName(name) ? name : '';
+}
+
+/// Where the value of [name] with no quotes that begins at [start] ends.
+int _scanPlainEnd(String text, int start, String name) {
+  final n = text.length;
+  var end = _scanBareEnd(text, start);
+  // One cookie after another: `Cookie: theme=dark; sid=abc`.
+  while (end < n &&
+      text.codeUnitAt(end) == 0x3b /* ; */ &&
+      _cookie.hasMatch(name)) {
+    do {
+      end++;
+    } while (end < n && _isPairWs(text.codeUnitAt(end)));
+    end = _scanBareEnd(text, end);
+  }
+  return end;
+}
+
+/// Where the value of [name] that begins at [start] ends, whatever its shape.
+int _scanValueEnd(String text, int start, String name) {
+  if (_isOpener(text.codeUnitAt(start))) return _scanNestedEnd(text, start, 0);
+  var open = start;
+  while (open < text.length && text.codeUnitAt(open) == 0x5c /* \ */ ) {
+    open++;
+  }
+  if (open >= text.length || !_isQuote(text.codeUnitAt(open))) {
+    return _scanPlainEnd(text, start, name);
+  }
+  final end = _scanQuotedEnd(text, open, _depthOf(text, open, start));
+  return end < 0 ? _scanBareEnd(text, open + 1) : end;
+}
+
+int _scanLineEnd(String text, int start) {
+  var end = start;
+  while (end < text.length) {
+    final c = text.codeUnitAt(end);
+    if (c == 0x0d || c == 0x0a) break;
+    end++;
+  }
+  return end;
+}
+
+/// Adds what the [tails] hide to [ranges]. One that starts inside another still
+/// hides its line.
+void _addTails(String text, List<_Tail> tails, List<_Range> ranges) {
+  final n = text.length;
+  tails.sort((a, b) => a.at - b.at);
+  var hidden = 0;
+  var lineStart = 0;
+  var lineEnd = -1;
+  for (final (:at, :name) in tails) {
+    var end = at;
+    if (name.isNotEmpty && at >= hidden) {
+      var start = at;
+      while (start < n &&
+          (_isPairWs(text.codeUnitAt(start)) ||
+              _isSeparator(text.codeUnitAt(start)))) {
+        start++;
+      }
+      final valEnd = start < n ? _scanValueEnd(text, start, name) : start;
+      if (valEnd > start) {
+        ranges.add((start: start, end: valEnd, wrap: '', line: false));
+        hidden = end = valEnd;
+      }
+    }
+    if (name.isNotEmpty && !_isAuthorization(name)) continue;
+    // Many can share a line: its end is looked for once.
+    if (end < lineStart || end > lineEnd) lineEnd = _scanLineEnd(text, end);
+    lineStart = end;
+    if (lineEnd > end) {
+      ranges.add((start: end, end: lineEnd, wrap: '', line: true));
+    }
+  }
+}
+
+/// [text] without its [ranges]: those that touch are one. A hidden line with a
+/// value that ends on a later one goes on to the end of that one.
+String _hideRanges(String text, List<_Range> ranges) {
+  final out = StringBuffer();
+  var from = 0;
+  var inLine = false;
+  for (final (:start, :end, :wrap, :line) in ranges) {
+    if (start > from) {
+      out
+        ..write(text.substring(from, start))
+        ..write(wrap)
+        ..write(redacted)
+        ..write(wrap);
+      from = end;
+      inLine = line;
+    } else {
+      inLine = inLine || line;
+      if (end > from) from = inLine ? _scanLineEnd(text, end) : end;
+    }
+  }
+  out.write(text.substring(from));
+  return out.toString();
+}
+
 /// Linear O(N) redaction of the values in `name=value`, `name: value` and
 /// `"name": "value"`, anchored on `:` and `=`. What the value of any other name
 /// holds is read too: a URL, or JSON kept as text. Returns [text] untouched when
 /// nothing changes. With [truncated], a sensitive value whose closing quote was
 /// cut off is redacted to the end.
 String _redactPairs(String text, bool truncated) {
+  final ranges = <_Range>[];
+  final tails = <_Tail>[];
+  final listed = _scanPairs(text, truncated, false, ranges, tails);
+  if (ranges.isEmpty) return text;
+  // After `authorization: {…}` the scan can go on from the `}` or from the next
+  // line, and each finds pairs that the other reads as part of a value. What
+  // either one finds is hidden.
+  if (listed) _scanPairs(text, truncated, true, ranges, tails);
+  if (tails.isNotEmpty) {
+    _addTails(text, tails, ranges);
+    ranges.sort((a, b) {
+      final order = a.start - b.start;
+      return order != 0 ? order : b.wrap.length - a.wrap.length;
+    });
+  }
+  return _hideRanges(text, ranges);
+}
+
+/// Finds the values that [_redactPairs] hides. True when one is the list or
+/// object of an authorization; with [byLine], such a value is its line.
+bool _scanPairs(
+  String text,
+  bool truncated,
+  bool byLine,
+  List<_Range> ranges,
+  List<_Tail> tails,
+) {
   final n = text.length;
   var cursor = 0;
-  var outStart = 0;
-  StringBuffer? out;
+  var anyListed = false;
   var nextColon = text.indexOf(':', 0);
   var nextEq = text.indexOf('=', 0);
   while (cursor < n) {
@@ -645,6 +853,7 @@ String _redactPairs(String text, bool truncated) {
     }
     int valEnd;
     var wrap = '';
+    var listed = false;
     if (open < n && _isQuote(text.codeUnitAt(open))) {
       wrap = text.substring(valStart, open + 1);
       valEnd = _scanQuotedEnd(text, open, _depthOf(text, open, valStart));
@@ -656,25 +865,15 @@ String _redactPairs(String text, bool truncated) {
           valEnd++;
         }
       }
-    } else if (name.toLowerCase().endsWith('authorization')) {
-      // A credential can include spaces and comma-separated parameters.
-      valEnd = valStart;
-      while (valEnd < n && text[valEnd] != '\r' && text[valEnd] != '\n') {
-        valEnd++;
-      }
-    } else if (_isOpener(text.codeUnitAt(valStart))) {
+    } else if (_isOpener(text.codeUnitAt(valStart)) &&
+        !(byLine && _isAuthorization(name))) {
       valEnd = _scanNestedEnd(text, valStart, depth);
+      listed = _isAuthorization(name);
+    } else if (_isAuthorization(name)) {
+      // A credential can include spaces and comma-separated parameters.
+      valEnd = _scanLineEnd(text, valStart);
     } else {
-      valEnd = _scanBareEnd(text, valStart);
-      // One cookie after another: `Cookie: theme=dark; sid=abc`.
-      while (valEnd < n &&
-          text.codeUnitAt(valEnd) == 0x3b /* ; */ &&
-          _cookie.hasMatch(name)) {
-        do {
-          valEnd++;
-        } while (valEnd < n && _isPairWs(text.codeUnitAt(valEnd)));
-        valEnd = _scanBareEnd(text, valEnd);
-      }
+      valEnd = _scanPlainEnd(text, valStart, name);
       // The backslashes before a quote are of that quote.
       if (valEnd < n && _isQuote(text.codeUnitAt(valEnd))) {
         final at = _openingOf(valEnd, _depthOf(text, valEnd, valStart));
@@ -682,41 +881,73 @@ String _redactPairs(String text, bool truncated) {
       }
     }
     if (valEnd <= valStart + wrap.length) continue;
-    (out ??= StringBuffer())
-      ..write(text.substring(outStart, valStart))
-      ..write(wrap)
-      ..write(redacted)
-      ..write(wrap);
-    outStart = valEnd;
+    ranges.add((start: valStart, end: valEnd, wrap: wrap, line: false));
+    if (listed) {
+      anyListed = true;
+      tails.add((at: valEnd, name: ''));
+    } else {
+      final next = _nameAtEnd(text, valStart, valEnd);
+      if (next.isNotEmpty) tails.add((at: valEnd, name: next));
+    }
     cursor = valEnd;
   }
-  if (out == null) return text;
-  out.write(text.substring(outStart));
-  return out.toString();
+  return anyListed;
 }
 
 /// Redacts what looks like a secret in free text (a log line, a body that
-/// is not JSON): `Bearer …` and `Basic …` credentials, JWTs, emails, and the value
-/// of any `name=value` or `name: value` whose name is sensitive.
+/// is not JSON): `Bearer …` and `Basic …` credentials, JWTs, emails, the value
+/// of any `name=value` or `name: value` whose name is sensitive, and the file
+/// in a `data:` URL.
 String redactText(String text) => _redact(text, false);
+
+/// [_authScheme], also when its first word went with the value of a name, as in
+/// `token=Bearer …`.
+final RegExp _loneCredential = RegExp(
+  r'(\b(?:Bearer|Basic)|\[REDACTED\][\\"\x27]*)\s+[A-Za-z0-9\-._~+/]{8,}=*',
+  caseSensitive: false,
+);
+
+bool _hasPlainSpace(String text) =>
+    text.contains(' ') ||
+    text.contains('\t') ||
+    text.contains('\n') ||
+    text.contains('\r');
+
+/// Whether [text] may hold a credential after a space that is not a plain one,
+/// such as a no-break space, and no other space: [_redact] looks for it last, so
+/// next to other text it can read differently.
+bool mayHoldLoneCredential(String text) {
+  if (_hasPlainSpace(text)) return false;
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xa0 || _isPairWs(c)) return _authHint.hasMatch(text);
+  }
+  return false;
+}
 
 String _redact(String text, bool truncated) {
   if (text.isEmpty) return text;
   var out = text;
-  if (out.length >= 14 &&
-      (out.contains(' ') ||
-          out.contains('\t') ||
-          out.contains('\n') ||
-          out.contains('\r')) &&
-      _authHint.hasMatch(out)) {
+  if (out.length >= 14 && _hasPlainSpace(out) && _authHint.hasMatch(out)) {
     out = out.replaceAllMapped(_authScheme, (m) => '${m[1]} $redacted');
   }
-  if (out.contains('eyJ')) out = out.replaceAllMapped(_jwtOrRun, _redactJwt);
-  if (out.contains(':') || out.contains('=')) {
-    out = _redactPairs(out, truncated);
+  final token = out.contains('eyJ');
+  if (token) out = out.replaceAllMapped(_jwtOrRun, _redactJwt);
+  // Redacting only takes marks away, so these hold to the end.
+  final marks = _marksOf(out);
+  if (marks & _hasSeparator != 0) out = _redactPairs(out, truncated);
+  if (marks & _hasAt != 0) out = out.replaceAll(_email, redacted);
+  if (marks & _mayHoldDataUrl != 0) {
+    out = out.replaceAllMapped(_dataUrl, (m) => '${m[1] ?? m[2]}$redacted');
   }
-  if (out.contains('@')) out = out.replaceAll(_email, redacted);
-  return out;
+  // Last, as the pairs above are read differently after a value that is already
+  // redacted.
+  if (marks & _hasOddSpace != 0 && mayHoldLoneCredential(text)) {
+    out = out.replaceAllMapped(_loneCredential, (m) => '${m[1]} $redacted');
+  }
+  return token && out.contains(r'\')
+      ? out.replaceAll(_escapedJwt, redacted)
+      : out;
 }
 
 /// Whether a `Content-Type` is text worth previewing (JSON, forms, XML,

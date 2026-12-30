@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../annotations.dart';
 import '../guard.dart';
 import '../masking/mask_shape.dart';
 import '../masking/mask_touches.dart';
@@ -629,10 +630,6 @@ class ReplayRecorder with WidgetsBindingObserver {
       );
       if (jpeg != null) return (jpeg, 'jpeg');
     }
-    final png = await image.toByteData(format: ui.ImageByteFormat.png);
-    return (
-      png?.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
-      'png',
-    );
+    return (await encodePng(image), 'png');
   }
 }

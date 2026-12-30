@@ -14,16 +14,26 @@ String? bodyPreview(Object? body) {
   }
 }
 
+/// The redacted JSON of [root], as far as the preview shows it: how
+/// [sanitizeBody] reads a text it could parse.
+String redactedJson(Object? root) =>
+    (_Walk(parsed: true)..write(root))._clean.toString();
+
 /// Finds `sanitizeBody(jsonEncode(body))` without writing the whole body out
 /// to read it back.
 ///
 /// [sanitizeBody] reads JSON in two ways: what it can parse, value by value,
 /// and what is over [maxParsedBody], as the text of its first characters.
-/// They can differ: only the second hides an email used as a key. So the walk
-/// stops early only while every string so far reads the same both ways, and
-/// then the size of the body does not matter. After one that may not, it goes
-/// on until the size is known.
+/// The first is this same walk, [parsed]: the size is known, so it only makes
+/// [_clean]. The second can differ, as it reads a name together with what
+/// follows it, as in `"a=b": …`. So the walk stops early only while every
+/// string so far reads the same both ways, and then the size of the body does
+/// not matter. After one that may not, it goes on until the size is known.
 class _Walk {
+  _Walk({this.parsed = false}) : _sameBothWays = !parsed;
+
+  final bool parsed;
+
   /// Enough redacted characters for the second way to keep its first try at
   /// or after this point. The margin is for what follows the last character
   /// it can be cut at: a number and [_maxDepth] brackets.
@@ -39,7 +49,7 @@ class _Walk {
   final StringBuffer _clean = StringBuffer();
 
   final Set<Object> _parents = Set.identity();
-  bool _sameBothWays = true;
+  bool _sameBothWays;
   bool _done = false;
 
   /// A map that is not a plain one can hold a name twice: read back, only the
@@ -54,13 +64,18 @@ class _Walk {
   bool get _full => _clean.length > (_sameBothWays ? _enough : maxBodyPreview);
 
   bool _more() {
+    if (parsed) return !_full;
     if (_done || _raw.length > maxParsedBody) return false;
     _done = _sameBothWays && _clean.length > _enough && _raw.length <= _maxRead;
     return !_done;
   }
 
+  void _writeRaw(String text) {
+    if (!parsed) _raw.write(text);
+  }
+
   void _put(String text, bool hidden) {
-    _raw.write(text);
+    _writeRaw(text);
     if (!hidden) _clean.write(text);
   }
 
@@ -90,14 +105,18 @@ class _Walk {
   }
 
   void _writeMap(Map<Object?, Object?> map, bool hidden) {
-    final names = hidden || _full ? null : <String>{};
+    final names = parsed || hidden || _full ? null : <String>{};
     _put('{', hidden);
     var comma = '';
     for (final entry in map.entries) {
       if (!_more()) break;
       final name = entry.key as String;
       final encoded = jsonEncode(name);
-      _put('$comma$encoded:', hidden);
+      _writeRaw('$comma$encoded:');
+      if (!hidden) {
+        final shown = redactKey(name);
+        _clean.write('$comma${shown == name ? encoded : jsonEncode(shown)}:');
+      }
       comma = ',';
       if (names != null && !names.add(name)) _repeated = true;
       if (hidden || _full) {
@@ -108,10 +127,11 @@ class _Walk {
           _sameBothWays &&
           !_repeated &&
           encoded.length == name.length + 2 &&
-          !_hasPairs(name) &&
+          !_mayRunOn(name) &&
+          !mayHoldLoneCredential(name) &&
           redactText(name) == name;
       final secret = isSensitiveName(name);
-      write(entry.value, hidden: secret);
+      if (!secret || !parsed) write(entry.value, hidden: secret);
       if (secret) _clean.write('"$redacted"');
     }
     _put('}', hidden);
@@ -119,7 +139,7 @@ class _Walk {
 
   void _writeText(String text, bool hidden) {
     final encoded = jsonEncode(text);
-    _raw.write(encoded);
+    _writeRaw(encoded);
     if (hidden || _full || _raw.length > maxParsedBody) return;
     final redactedText = redactText(text);
     final clean = redactedText == text ? encoded : jsonEncode(redactedText);
@@ -128,17 +148,35 @@ class _Walk {
   }
 
   /// Whether [encoded], redacted as part of a longer text, gives [clean] and
-  /// leaves what comes after it alone. The value of a `name:` or `name=` can
-  /// go on past the closing quote, so a text with a sensitive one is not
-  /// trusted: with one more character in it, there is a value to redact.
+  /// leaves what comes after it alone.
+  ///
+  /// Only two things go on past the closing quote: the value of a sensitive
+  /// `name:` or `name=`, and the file of a `data:` URL. A text with a name like
+  /// that is not trusted: with one more character in it and a quote after it,
+  /// there is a value to redact. Neither is one with `data:`, in any case.
   static bool _readsAsText(String text, String encoded, String clean) {
-    if (_hasPairs(text)) {
-      final open = '${encoded.substring(0, encoded.length - 1)}x';
-      return clean == encoded && redactText(open) == open;
+    if (mayHoldLoneCredential(text)) return false;
+    if (_mayRunOn(text)) {
+      if (clean != encoded || _hasData(text)) return false;
+      final inside = encoded.substring(0, encoded.length - 1);
+      final longer = '${inside}x","\'"';
+      return redactText(longer) == longer;
     }
     return encoded.length == text.length + 2 || redactText(encoded) == clean;
   }
 
-  static bool _hasPairs(String text) =>
-      text.contains(':') || text.contains('=');
+  static bool _mayRunOn(String text) =>
+      text.contains(':') || text.contains('=') || text.contains('%');
+
+  /// `data:` or `data%3a`.
+  static bool _hasData(String text) {
+    for (var i = 4; i < text.length; i++) {
+      final c = text.codeUnitAt(i);
+      if ((c == 0x3a /* : */ || c == 0x25 /* % */ ) &&
+          text.substring(i - 4, i).toLowerCase() == 'data') {
+        return true;
+      }
+    }
+    return false;
+  }
 }

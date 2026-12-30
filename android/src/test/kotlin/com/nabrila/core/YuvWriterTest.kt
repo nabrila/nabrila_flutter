@@ -63,8 +63,16 @@ class YuvWriterTest {
     }
   }
 
-  /** [padded]: rows longer than the picture. [short]: every buffer ends at its last sample. */
-  private fun layouts(width: Int, height: Int, padded: Boolean, short: Boolean): List<Layout> {
+  /** How long an encoder makes a row of so many bytes. */
+  private class Stride(val name: String, val of: (Int) -> Int)
+
+  private fun aligned(to: Int) = Stride("aligned to $to") { (it + to - 1) / to * to }
+
+  private val strides = listOf(Stride("exact") { it }, Stride("7 more") { it + 7 }, Stride("odd") { it + 10 or 1 }) +
+    listOf(16, 32, 64, 128).map(::aligned)
+
+  /** [short]: every buffer ends at its last sample. */
+  private fun layouts(width: Int, height: Int, stride: Stride, short: Boolean): List<Layout> {
     val half = width / 2
     val rows = height / 2
     fun view(at: Int, stride: Int, step: Int, columns: Int, lines: Int): View {
@@ -73,12 +81,12 @@ class YuvWriterTest {
     }
     fun layout(name: String, byRows: Boolean, y: View, u: View, v: View) =
       Layout(name, byRows, listOf(y, u, v).maxOf { it.at + it.size } + 5, y, u, v)
-    val pad = if (padded) 7 else 0
-    val y = view(3, width + pad, 1, width, height)
+    val y = view(3, stride.of(width), 1, width, height)
     val after = y.at + height * y.rowStride + 11
-    val small = half + pad
-    val pair = half * 2 + pad
-    val gap = rows * maxOf(small, pair) * 3 + 16
+    val small = stride.of(half)
+    val pair = stride.of(half * 2)
+    val triple = stride.of(half * 3)
+    val gap = rows * maxOf(small, pair, triple) * 2 + 9 * rows + 16
     val first = view(after, pair, 2, half, rows)
     // Two views of one memory: the second ends where the memory of both does.
     val second = View(after + 1, if (short) first.size else maxOf(0, first.size - 1), pair, 2)
@@ -90,11 +98,11 @@ class YuvWriterTest {
       layout("NV12", true, y, first, second),
       layout("NV21", true, y, second, first),
       layout("apart with a pixel stride of 2", false, y, view(after, pair, 2, half, rows), view(after + gap, pair, 2, half, rows)),
-      layout("pixel stride of 3", false, y, view(after, half * 3 + pad, 3, half, rows), view(after + gap, half * 3 + pad, 3, half, rows)),
+      layout("pixel stride of 3", false, y, view(after, triple, 3, half, rows), view(after + gap, triple, 3, half, rows)),
       layout("one plane of each kind", false, y, view(after, small, 1, half, rows), view(after + gap, pair, 2, half, rows)),
       layout(
-        "Y with a pixel stride of 2", false, view(3, width * 2 + pad, 2, width, height),
-        view(after * 2, small, 1, half, rows), view(after * 2 + gap, small, 1, half, rows),
+        "Y with a pixel stride of 2", false, view(3, stride.of(width * 2), 2, width, height),
+        view(after * 3, small, 1, half, rows), view(after * 3 + gap, small, 1, half, rows),
       ),
     )
   }
@@ -115,42 +123,135 @@ class YuvWriterTest {
 
   private fun bytes(memory: ByteBuffer) = ByteArray(memory.capacity()).also { memory.duplicate().get(it) }
 
-  @Test
-  fun `writes the same bytes as one sample at a time, whatever the layout`() {
-    val random = Random(709)
-    val sizes = listOf(1 to 1, 1 to 4, 2 to 1, 2 to 2, 2 to 6, 3 to 3, 3 to 2, 5 to 4, 6 to 5, 16 to 16, 17 to 33, 64 to 48, 97 to 61)
-    for ((width, height) in sizes) for (padded in listOf(false, true)) for (short in listOf(false, true)) {
-      for (layout in layouts(width, height, padded, short)) for (direct in listOf(false, true)) {
-        val name = "${layout.name} ${width}x$height padded=$padded short=$short direct=$direct"
-        val noise = random.nextBytes(layout.size)
-        val views = listOf(layout.y, layout.u, layout.v)
-        val expected = memory(noise, direct)
-        val got = memory(noise, direct)
-        val buffers = views.map { buffer(got, it) }
-        // An encoder may hand its buffers over in any position.
-        buffers.forEach { it.position(it.limit() / 3) }
-        val writer = YuvWriter(width, height)
-        // Twice: the second picture finds the rows of the first in the arrays and in the memory.
-        repeat(2) {
-          val argb = IntArray(width * height) { random.nextInt() }
-          oneByOne(argb, width, height, views.map { buffer(expected, it) to it })
-          val (y, u, v) = buffers.zip(views) { bytes, view -> YuvPlane(bytes, view.rowStride, view.pixelStride) }
-          writer.write(argb, y, u, v)
-          assertArrayEquals(name, bytes(expected), bytes(got))
+  /** The picture inside the one of the encoder, which can say that its own starts at [left], [top]. */
+  private fun compare(width: Int, height: Int, left: Int, top: Int, stride: Stride, short: Boolean, random: Random) {
+    for (layout in layouts(left + width, top + height, stride, short)) for (direct in listOf(false, true)) {
+      val name = "${layout.name} ${width}x$height at $left, $top, stride ${stride.name} short=$short direct=$direct"
+      val noise = random.nextBytes(layout.size)
+      val views = listOf(layout.y, layout.u, layout.v)
+      val expected = memory(noise, direct)
+      val got = memory(noise, direct)
+      val buffers = views.map { buffer(got, it) }
+      // An encoder may hand its buffers over in any position.
+      buffers.forEach { it.position(it.limit() / 3) }
+      val writer = YuvWriter(width, height)
+      writer.checkRoom(left + width, top + height, left, top)
+      // Twice: the second picture finds the rows of the first in the arrays and in the memory.
+      repeat(2) {
+        val argb = IntArray(width * height) { random.nextInt() }
+        // The old loop knows no start: its buffers begin there.
+        val cut = views.mapIndexed { i, view ->
+          val each = if (i == 0) 1 else 2
+          val start = minOf(view.size, top / each * view.rowStride + left / each * view.pixelStride)
+          View(view.at + start, view.size - start, view.rowStride, view.pixelStride)
         }
-        buffers.zip(views).forEach { (bytes, view) ->
-          assertEquals(name, view.size / 3, bytes.position())
-          assertEquals(name, view.size, bytes.limit())
+        oneByOne(argb, width, height, cut.map { buffer(expected, it) to it })
+        val (y, u, v) = buffers.zip(views).mapIndexed { i, (bytes, view) ->
+          val each = if (i == 0) 1 else 2
+          YuvPlane(bytes, view.rowStride, view.pixelStride, left / each, top / each)
         }
+        writer.write(argb, y, u, v)
+        // The whole memory: also what is between the planes, around them and at the end of each row.
+        assertArrayEquals(name, bytes(expected), bytes(got))
+      }
+      buffers.zip(views).forEach { (bytes, view) ->
+        assertEquals(name, view.size / 3, bytes.position())
+        assertEquals(name, view.size, bytes.limit())
       }
     }
   }
 
   @Test
+  fun `writes the same bytes as one sample at a time, whatever the layout`() {
+    val random = Random(709)
+    val sizes = listOf(1 to 1, 1 to 4, 2 to 1, 2 to 2, 2 to 6, 3 to 3, 3 to 2, 5 to 4, 6 to 5, 16 to 16, 17 to 33, 64 to 48, 97 to 61)
+    for ((width, height) in sizes) for (stride in strides) for (short in listOf(false, true)) {
+      compare(width, height, 0, 0, stride, short, random)
+    }
+  }
+
+  @Test
+  fun `writes where the encoder says that its picture starts`() {
+    val random = Random(2)
+    for ((width, height) in listOf(2 to 2, 16 to 16, 34 to 18, 33 to 19)) {
+      for ((left, top) in listOf(2 to 0, 0 to 2, 8 to 4, 16 to 32)) for (stride in strides) for (short in listOf(false, true)) {
+        compare(width, height, left, top, stride, short, random)
+      }
+    }
+  }
+
+  @Test
+  fun `leaves nothing of the picture before in what is encoded`() {
+    val (width, height) = 34 to 18
+    val pictures = List(2) { seed -> IntArray(width * height) { Random(seed * 7919 + it).nextInt() } }
+    for (stride in strides) for (layout in layouts(width, height, stride, short = false)) {
+      val views = listOf(layout.y, layout.u, layout.v)
+      /** Every sample the encoder reads after [shown] went in, one after the other. */
+      fun samples(noise: Int, shown: List<IntArray>): List<Byte> {
+        val memory = memory(Random(noise).nextBytes(layout.size), direct = true)
+        val writer = YuvWriter(width, height)
+        for (argb in shown) {
+          val (y, u, v) = views.map { YuvPlane(buffer(memory, it), it.rowStride, it.pixelStride) }
+          writer.write(argb, y, u, v)
+        }
+        return views.flatMapIndexed { i, view ->
+          val each = if (i == 0) 1 else 2
+          val bytes = buffer(memory, view)
+          (0 until height / each).flatMap { row ->
+            (0 until width / each).map { col -> bytes.get(row * view.rowStride + col * view.pixelStride) }
+          }
+        }
+      }
+      assertEquals("${layout.name}, ${stride.name}", samples(1, pictures.takeLast(1)), samples(2, pictures))
+    }
+  }
+
+  private fun refused(what: String, write: () -> Unit) {
+    try {
+      write()
+    } catch (_: IllegalStateException) {
+      return
+    }
+    throw AssertionError("$what was taken for good")
+  }
+
+  @Test
+  fun `refuses planes that write over each other`() {
+    val (width, height) = 64 to 48
+    val argb = IntArray(width * height) { Random(it).nextInt() }
+    val memory = ByteBuffer.allocateDirect(width * height * 4)
+    fun plane(at: Int, stride: Int, step: Int) = YuvPlane(buffer(memory, View(at, memory.capacity() - at, stride, step)), stride, step)
+    val y = plane(0, width, 1)
+    val end = width * height
+    val layouts = mapOf(
+      "U and V in one place" to listOf(y, plane(end, 32, 1), plane(end, 32, 1)),
+      "U and V in one place, by turns" to listOf(y, plane(end, 64, 2), plane(end, 64, 2)),
+      "V on the second half of U" to listOf(y, plane(end, 32, 1), plane(end + 32 * 12, 32, 1)),
+      "U on the last rows of Y" to listOf(y, plane(end - 2 * width, 32, 1), plane(end * 2, 32, 1)),
+      "rows shorter than the picture" to listOf(plane(0, width / 2, 1), plane(end, 32, 1), plane(end * 2, 32, 1)),
+      "every sample in one byte" to listOf(plane(0, width, 0), plane(end, 32, 1), plane(end * 2, 32, 1)),
+    )
+    for ((name, planes) in layouts) {
+      refused(name) { YuvWriter(width, height).write(argb, planes[0], planes[1], planes[2]) }
+    }
+  }
+
+  @Test
+  fun `refuses a picture that does not fit in the one of the encoder`() {
+    val writer = YuvWriter(32, 16)
+    writer.checkRoom(32, 16, 0, 0)
+    writer.checkRoom(64, 32, 32, 16)
+    for ((across, down, left, top) in listOf(
+      listOf(31, 16, 0, 0), listOf(32, 15, 0, 0), listOf(40, 16, 10, 0), listOf(32, 20, 0, 6),
+      listOf(64, 32, 1, 0), listOf(64, 32, 0, 3), listOf(64, 32, -2, 0), listOf(64, 32, 0, -2),
+    )) refused("$left, $top of ${across}x$down") { writer.checkRoom(across, down, left, top) }
+  }
+
+  @Test
   fun `writes a row at a time into the layouts it knows`() {
     val (width, height) = 64 to 48
-    for (padded in listOf(false, true)) for (short in listOf(false, true)) {
-      for (layout in layouts(width, height, padded, short).filter { it.byRows }) {
+    for (stride in strides) for (short in listOf(false, true)) {
+      for (layout in layouts(width, height, stride, short).filter { it.byRows }) {
         val memory = memory(Random(1).nextBytes(layout.size), direct = true)
         val planes = listOf(layout.y, layout.u, layout.v).map { Counted(buffer(memory, it), it.rowStride, it.pixelStride) }
         YuvWriter(width, height).write(IntArray(width * height), planes[0], planes[1], planes[2])

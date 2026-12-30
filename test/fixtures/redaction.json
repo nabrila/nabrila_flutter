@@ -159,6 +159,18 @@
     {
       "in": "data:application/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk,x",
       "out": "data:application/[REDACTED],[REDACTED]"
+    },
+    {
+      "in": "data:image/ana@x.com,abc",
+      "out": "data:,[REDACTED]"
+    },
+    {
+      "in": "https://img.example.com/fetch/data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAA/x?w=2",
+      "out": "https://img.example.com/fetch/[REDACTED]?w=2"
+    },
+    {
+      "in": "https://api.example.com/crop?src=data%3Aimage%2Fjpeg%3Bbase64%2C%2F9j%2F4AAQ&w=2",
+      "out": "https://api.example.com/crop?src=[REDACTED]&w=2"
     }
   ],
   "headers": [
@@ -251,6 +263,24 @@
         "__proto__": "token=[REDACTED]",
         "x-ok": "1"
       }
+    },
+    {
+      "in": {
+        "Location": [
+          "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAA"
+        ],
+        "Referer": [
+          "DATA:image/png;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAA"
+        ],
+        "X-Note": [
+          "got data:image/png;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAA ok"
+        ]
+      },
+      "out": {
+        "location": "data:image/jpeg;base64,[REDACTED]",
+        "referer": "data:image/png;base64,[REDACTED]",
+        "x-note": "got data:image/png;base64,[REDACTED] ok"
+      }
     }
   ],
   "body": [
@@ -325,6 +355,26 @@
     {
       "in": "",
       "out": null
+    },
+    {
+      "in": "{\"ana@example.com\":1,\"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk\":{\"token=abc\":2},\"user_id\":3}",
+      "out": "{\"[REDACTED]\":1,\"[REDACTED]\":{\"token=[REDACTED]\":\"[REDACTED]\"},\"user_id\":3}"
+    },
+    {
+      "in": "{\"photo\":\"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAA\",\"n\":1}",
+      "out": "{\"photo\":\"data:image/jpeg;base64,[REDACTED]\",\"n\":1}"
+    },
+    {
+      "in": "{\"ana@example.com\":1,\"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk\":2,\"photo\":\"data:image\\/jpeg;base64,\\/9j\\/4AAQ\",\"n",
+      "out": "{\"[REDACTED]\":1,\"[REDACTED]\":2,\"photo\":\"data:image\\/jpeg;base64,[REDACTED]\",\"n"
+    },
+    {
+      "in": "photo=data%3Aimage%2Fjpeg%3Bbase64%2C%2F9j%2F4AAQ&n=1",
+      "out": "photo=[REDACTED]&n=1"
+    },
+    {
+      "in": "{\"log\":\"user 42\\neyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk\\nend\",\"n",
+      "out": "{\"log\":\"user 42\\n[REDACTED]\\nend\",\"n"
     }
   ],
   "text": [
@@ -511,6 +561,130 @@
     {
       "in": "éeyJabcde.a.bé",
       "out": "é[REDACTED]é"
+    },
+    {
+      "in": "upload data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAA== done",
+      "out": "upload data:image/jpeg;base64,[REDACTED] done"
+    },
+    {
+      "in": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAA\n/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAA\n/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAA== done",
+      "out": "data:image/jpeg;base64,[REDACTED] done"
+    },
+    {
+      "in": "data:image/png; base64, /9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAA",
+      "out": "data:image/png; base64,[REDACTED]"
+    },
+    {
+      "in": "GET /x?i=data%3Aimage%2Fpng%3Bbase64%2C%2F9j%2F4AAQ&n=1",
+      "out": "GET /x?i=data%3Aimage%2Fpng%3Bbase64%2C[REDACTED]&n=1"
+    },
+    {
+      "in": "{\"i\":\"data:image\\/png;base64,\\/9j\\/4AAQ\",\"n\":1}",
+      "out": "{\"i\":\"data:image\\/png;base64,[REDACTED]\",\"n\":1}"
+    },
+    {
+      "in": "url(\"data:image/svg+xml,%3Csvg%2F%3E\") 404",
+      "out": "url(\"data:image/svg+xml,[REDACTED]\") 404"
+    },
+    {
+      "in": "data:text/html,<p class=\"a\">Ana</p> is here\nnext",
+      "out": "data:text/html,[REDACTED]\nnext"
+    },
+    {
+      "in": "data:image/jpeg;base64,[REDACTED] done",
+      "out": "data:image/jpeg;base64,[REDACTED] done"
+    },
+    {
+      "in": "data: {\"id\":1}, data:foo,bar metadata: a/b, c",
+      "out": "data: {\"id\":1}, data:foo,bar metadata: a/b, c"
+    },
+    {
+      "in": "Authorization: [abc] def",
+      "out": "Authorization: [REDACTED]"
+    },
+    {
+      "in": "{authorization: [Token abc], accept: [json]}\nnext",
+      "out": "{authorization: [REDACTED]\nnext"
+    },
+    {
+      "in": "authorization: {\n a: abc\n} def\nnext",
+      "out": "authorization: [REDACTED]\nnext"
+    },
+    {
+      "in": "Authorization: [abc] password=\"one\ntwo\" def\nnext",
+      "out": "Authorization: [REDACTED]\nnext"
+    },
+    {
+      "in": "\"authorization\": \"abc\", \"n\": 1",
+      "out": "\"authorization\": \"[REDACTED]\", \"n\": 1"
+    },
+    {
+      "in": "X-CSRF-Token: \r\nAuthorization: Token 9944b09199c62bcf\r\nAccept: json",
+      "out": "X-CSRF-Token: \r\n[REDACTED] [REDACTED]\r\nAccept: json"
+    },
+    {
+      "in": "token:\npassword: hunter2\nn: 1",
+      "out": "token:\n[REDACTED] [REDACTED]\nn: 1"
+    },
+    {
+      "in": "password: token: abc def",
+      "out": "password: [REDACTED] [REDACTED] def"
+    },
+    {
+      "in": "token=\n\"password\": \"hunter 2\", n",
+      "out": "token=\n\"[REDACTED]\": [REDACTED], n"
+    },
+    {
+      "in": "token=abc: 1",
+      "out": "token=[REDACTED] 1"
+    },
+    {
+      "in": "token:\nname: ana",
+      "out": "token:\n[REDACTED] ana"
+    },
+    {
+      "in": "authorization: {a: X, b: Y} Ztoken:\nWCookie: a=1; sid=abc",
+      "out": "authorization: [REDACTED]\n[REDACTED] [REDACTED]"
+    },
+    {
+      "in": "token:\nXtoken: 'authorization: {a: 1, b: 2} Zpin= ' abc",
+      "out": "token:\n[REDACTED] [REDACTED]"
+    },
+    {
+      "in": "Proxy-Authorization: [a] token=\r\nset-cookie: theme=dark; sid=abc\r\nnote: ok",
+      "out": "Proxy-Authorization: [REDACTED]\r\n[REDACTED] [REDACTED]\r\nnote: ok"
+    },
+    {
+      "in": "authorization: {\"a\": 1}, \"pin\":\n\"password\": \"one two\", \"n\": 1",
+      "out": "authorization: [REDACTED]\n\"[REDACTED]\": \"[REDACTED]\", \"n\": 1"
+    },
+    {
+      "in": "token:\nCookie: a=1; sid=abc",
+      "out": "token:\n[REDACTED] [REDACTED]"
+    },
+    {
+      "in": "authorization: {a: 1}\nGET /v1/orders/3f2504e0-4f89-41d3-9a0c-0305e82c3301 200",
+      "out": "authorization: [REDACTED]\nGET /v1/orders/3f2504e0-4f89-41d3-9a0c-0305e82c3301 200"
+    },
+    {
+      "in": "Bearer\u00a0abcdefgh12345",
+      "out": "Bearer [REDACTED]"
+    },
+    {
+      "in": "token=Bearer\u00a0abcdefgh12345",
+      "out": "token=[REDACTED] [REDACTED]"
+    },
+    {
+      "in": "note\u00a0basic",
+      "out": "note\u00a0basic"
+    },
+    {
+      "in": "line\neyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk\nend",
+      "out": "line\n[REDACTED]\nend"
+    },
+    {
+      "in": "page\neyJpZCI6MTIzNDU2Nzg5MH0 of 3",
+      "out": "page\neyJpZCI6MTIzNDU2Nzg5MH0 of 3"
     }
   ],
   "name": [

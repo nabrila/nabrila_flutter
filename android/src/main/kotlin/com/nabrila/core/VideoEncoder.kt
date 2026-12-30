@@ -2,6 +2,7 @@ package com.nabrila.core
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageFormat
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
@@ -156,7 +157,13 @@ internal class VideoEncoder(private val cacheDir: File) {
         check(loaded) { "no frame can be read" }
         val input = drain.inputBuffer()
         val image = codec.getInputImage(input) ?: error("no input image")
-        val (y, u, v) = image.planes.map { YuvPlane(it.buffer, it.rowStride, it.pixelStride) }
+        check(image.format == ImageFormat.YUV_420_888) { "input image of format ${image.format}" }
+        val crop = image.cropRect
+        writer.checkRoom(image.width, image.height, crop.left, crop.top)
+        val (y, u, v) = image.planes.mapIndexed { i, plane ->
+          val each = if (i == 0) 1 else 2
+          YuvPlane(plane.buffer, plane.rowStride, plane.pixelStride, crop.left / each, crop.top / each)
+        }
         writer.write(pixels, y, u, v)
         if (first == null) {
           first = Luma.of(pixels, width, height)

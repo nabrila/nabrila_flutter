@@ -139,6 +139,28 @@ Future<UploadResult> uploadReport({
   );
 }
 
+/// Asks whether the server takes a report of this app now, before sending a
+/// whole one: an upload of one byte, which the API refuses as a broken
+/// envelope once the burst limit and the key let it in, and keeps nothing.
+/// Throws what would only delay a report; a final refusal is left for the
+/// report itself.
+Future<void> askForRoom({
+  required http.Client client,
+  required String endpoint,
+  required String appKey,
+  DateTime Function()? clock,
+}) async {
+  final response = await _send(
+    client,
+    'POST',
+    Uri.parse('$endpoint/api/v1/reports'),
+    appKey,
+    Uint8List(1),
+  );
+  final refusal = _failure(response, (clock ?? DateTime.now)());
+  if (refusal.retryable) throw refusal;
+}
+
 /// What became of a key upload.
 enum KeyUpload {
   /// `204`: the server keeps the key.

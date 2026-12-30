@@ -19,6 +19,11 @@ class NetworkWake {
   /// not come back together again.
   static const Duration floor = Duration(minutes: 5);
 
+  /// What a key may send per minute (`UPLOAD_LIMITER` in `wrangler.toml`);
+  /// the rest is refused.
+  static const int _burstLimit = 10;
+  static const Duration _burstWindow = Duration(minutes: 1);
+
   final DateTime Function() _clock;
   final Random _random;
 
@@ -42,6 +47,17 @@ class NetworkWake {
   /// Reports whose early try failed: they go last, so one that never fits
   /// does not block the rest.
   final Set<String> _lost = {};
+
+  /// Servers that said in this pass that they take reports ([askForRoom]).
+  final Set<String> _roomy = {};
+
+  /// Servers whose key went over its limit: every pass asks them first,
+  /// until nothing waits.
+  final Set<String> _busy = {};
+
+  /// Requests of this phone since [_burstFrom].
+  int _burst = 0;
+  DateTime? _burstFrom;
   DateTime? _floorFrom;
   Duration _floorWait = Duration.zero;
 
@@ -52,11 +68,13 @@ class NetworkWake {
   List<PendingReport> begin(List<PendingReport> reports) {
     final delayed = reports.where((p) => !p.sent && p.waitsForNetwork);
     _delayed = delayed.isNotEmpty;
-    _all = _wanted && _delayed && _floorLeft == Duration.zero;
+    _all = _wanted && _delayed && floorLeft == Duration.zero;
     if (_all || !_delayed) _wanted = false;
     _reached = _reachedNext;
     _reachedNext = {};
     _refused.clear();
+    _roomy.clear();
+    if (reports.every((p) => p.sent)) _busy.clear();
     if (delayed.every((p) => _lost.contains(p.name))) _lost.clear();
     if (_lost.isEmpty || (!_all && _reached.isEmpty)) return reports;
     return [
@@ -69,7 +87,40 @@ class NetworkWake {
   bool allows(PendingReport pending) =>
       pending.mayGoEarly(_clock()) &&
       !_refused.contains(pending.endpoint) &&
-      (_all || _reached.contains(pending.endpoint));
+      (_all || _reached.contains(pending.endpoint)) &&
+      !_burstSpent();
+
+  /// Whether to ask [endpoint] for room before a report goes there: once per
+  /// pass, so that without a network, or with the key over its limit, the
+  /// try costs one byte and not a whole report.
+  bool mustAsk(String endpoint, {required bool early}) {
+    if (_reached.contains(endpoint) || _roomy.contains(endpoint)) return false;
+    return early || _busy.contains(endpoint);
+  }
+
+  /// [endpoint] takes reports now.
+  void hasRoom(String endpoint) => _roomy.add(endpoint);
+
+  /// A question or a report goes out: both count for the limit of the key.
+  void count() {
+    if (_burstLeft == Duration.zero) {
+      _burstFrom = _clock();
+      _burst = 0;
+    }
+    _burst++;
+  }
+
+  /// Whether this phone alone used up the minute of the key: what is left
+  /// goes in the next one.
+  bool _burstSpent() {
+    final left = _burstLeft;
+    if (_burst < _burstLimit || left == Duration.zero) return false;
+    _wanted = true;
+    _hold(left);
+    return true;
+  }
+
+  Duration get _burstLeft => _left(_burstFrom, _burstWindow);
 
   /// A report reached [endpoint] in this pass. True when another pass has to
   /// send the ones skipped.
@@ -83,18 +134,30 @@ class NetworkWake {
   /// A report reached [endpoint] while the tester watched. True when others
   /// may be waiting for it.
   bool reachedWatched(String endpoint) {
+    count();
     if (_delayed) _reachedNext.add(endpoint);
     return _delayed;
   }
 
   /// An attempt failed: nothing else goes early to that server in this pass,
-  /// nor anywhere for a while.
+  /// nor anywhere for a while. [limited]: its key is over the limit, so the
+  /// rest is tried again when the floor ends.
   void failed(
     PendingReport pending,
     Duration? retryAfter, {
     bool early = false,
+    bool limited = false,
   }) {
     _delayed = true;
+    if (limited) {
+      _busy.add(pending.endpoint);
+      _wanted = true;
+    } else {
+      // Whatever answered the question may let a report through: the next one
+      // goes at its time.
+      _busy.remove(pending.endpoint);
+    }
+    _roomy.remove(pending.endpoint);
     _refused.add(pending.endpoint);
     _reached.remove(pending.endpoint);
     _reachedNext.remove(pending.endpoint);
@@ -102,21 +165,28 @@ class NetworkWake {
     final spread = retryAfter == null ? 1 : 1 + 2 * _random.nextDouble();
     var wait = withJitter(floor * spread, _random);
     if (retryAfter != null && retryAfter > wait) wait = retryAfter;
-    final left = _floorLeft;
+    _hold(wait);
+  }
+
+  void _hold(Duration wait) {
+    final left = floorLeft;
     _floorWait = left > wait ? left : wait;
     _floorFrom = _clock();
   }
 
   /// Time until the reports asked for with [request] may be tried; null when
   /// nobody asked.
-  Duration? get wait => _wanted ? _floorLeft : null;
+  Duration? get wait => _wanted ? floorLeft : null;
 
-  /// A clock set back ends the floor instead of stretching it.
-  Duration get _floorLeft {
-    final from = _floorFrom;
+  /// What is left of the floor.
+  Duration get floorLeft => _left(_floorFrom, _floorWait);
+
+  /// What is left of [wait] since [from]. A clock set back ends it instead of
+  /// stretching it.
+  Duration _left(DateTime? from, Duration wait) {
     if (from == null) return Duration.zero;
     final passed = _clock().difference(from);
-    if (passed.isNegative || passed >= _floorWait) return Duration.zero;
-    return _floorWait - passed;
+    if (passed.isNegative || passed >= wait) return Duration.zero;
+    return wait - passed;
   }
 }

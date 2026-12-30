@@ -75,4 +75,22 @@ void main() {
       );
     }
   });
+
+  // 160 made-up texts, some of them broken, with a mark (`mk0z`) in each value.
+  // `hidden` are the marks that 0.8.0 or 0.8.1 kept out of the report: that
+  // list only grows. `out` is what both SDKs answer now, and may change with
+  // the rules.
+  test('fuzz: nothing an earlier version hid is shown again', () {
+    final fuzz = (jsonDecode(
+      File('test/fixtures/redaction-fuzz.json').readAsStringSync(),
+    ) as List).cast<Map<String, dynamic>>();
+    expect(fuzz.length, greaterThan(100));
+    for (final c in fuzz) {
+      final out = redactText(c['in'] as String);
+      for (final mark in (c['hidden'] as List).cast<String>()) {
+        expect(out, isNot(contains(mark)), reason: '${c['in']}');
+      }
+      expect(out, c['out'], reason: '${c['in']}');
+    }
+  });
 }

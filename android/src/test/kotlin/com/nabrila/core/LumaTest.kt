@@ -44,4 +44,47 @@ class LumaTest {
   fun aPictureMuchDarkerDoesNotMatch() {
     assertFalse(Luma.of(white, w, h).matches(Luma.of(black, w, h)))
   }
+
+  /** A white screen with a colored bar and a picture, as most apps have. */
+  private val colored = picture { x, y ->
+    when {
+      y < 24 -> 0xff1e64dc.toInt()
+      y in 40..70 && x < 48 -> 0xffe65014.toInt()
+      else -> grey(255)
+    }
+  }
+
+  /** [colored] as a player shows it when the encoder was given other U and V. */
+  private fun played(chroma: (u: Int, v: Int) -> Pair<Int, Int>) = IntArray(w * h) {
+    val p = colored[it]
+    val (r, g, b) = listOf((p shr 16) and 0xff, (p shr 8) and 0xff, p and 0xff)
+    val (cb, cr) = chroma(Bt709.u(r, g, b), Bt709.v(r, g, b))
+    val y = 1.1644 * (Bt709.y(r, g, b) - 16)
+    val (u, v) = cb - 128 to cr - 128
+    val (red, green, blue) = listOf(y + 1.7927 * v, y - 0.2132 * u - 0.5329 * v, y + 2.1124 * u).map { c -> c.toInt().coerceIn(0, 255) }
+    (0xff shl 24) or (red shl 16) or (green shl 8) or blue
+  }
+
+  private fun matches(got: IntArray) = Luma.of(colored, w, h).matches(Luma.of(got, w, h))
+
+  @Test
+  fun theRightColorsMatchAlsoWhenTheyComeOutWeaker() {
+    assertTrue(matches(played { u, v -> u to v }))
+    // What a coarse picture or a player with other numbers for the colors does.
+    assertTrue(matches(played { u, v -> 128 + (u - 128) * 7 / 10 to 128 + (v - 128) * 7 / 10 }))
+    assertTrue(matches(played { u, v -> u + 4 to v - 4 }))
+  }
+
+  @Test
+  fun redAndBlueChangedOverDoNotMatch() {
+    // Just as bright: only the colors say it.
+    assertFalse(matches(played { u, v -> v to u }))
+  }
+
+  @Test
+  fun aGreenOrPinkVideoDoesNotMatch() {
+    // Chroma that was never written, or full.
+    assertFalse(matches(played { _, _ -> 0 to 0 }))
+    assertFalse(matches(played { _, _ -> 255 to 255 }))
+  }
 }

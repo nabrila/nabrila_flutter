@@ -142,11 +142,18 @@ class OutboxDrain {
     UploadException e, {
     bool early = false,
   }) {
+    final limited = e.failure == UploadFailure.rateLimited;
     _network.failed(
       pending,
       e.waitsForPlan ? null : e.retryAfter,
       early: early,
+      limited: limited,
     );
+    // Its turn came while the key was over its limit: it waits for room, not
+    // for a longer backoff.
+    if (limited && !early && pending.waitsForNetwork) {
+      return pending.failed(retryAfter: _network.floorLeft, early: true);
+    }
     return pending.failed(
       retryAfter: e.retryAfter,
       waitsForPlan: e.waitsForPlan,
@@ -257,6 +264,18 @@ class OutboxDrain {
     final sealed = await pending.load();
     if (_closed || before != epoch) return true;
     try {
+      if (_network.mustAsk(pending.endpoint, early: early)) {
+        _network.count();
+        await askForRoom(
+          client: client,
+          endpoint: pending.endpoint,
+          appKey: pending.appKey,
+          clock: _clock,
+        );
+        if (_closed || SdkGuard.isOff || before != epoch) return true;
+        _network.hasRoom(pending.endpoint);
+      }
+      _network.count();
       final result = await uploadReport(
         client: client,
         endpoint: pending.endpoint,

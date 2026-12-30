@@ -19,6 +19,7 @@ import 'package:nabrila/src/guard.dart';
 import 'package:nabrila/src/l10n.dart';
 import 'package:nabrila/src/runtime.dart';
 
+import 'support/delete_dir.dart';
 import 'support/open_envelope.dart';
 import 'support/pump_until.dart';
 import 'support/shot.dart';
@@ -489,7 +490,7 @@ void main() {
         () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
       );
       final dir = Directory.systemTemp.createTempSync('nabrila-encoding-test');
-      addTearDown(() => dir.deleteSync(recursive: true));
+      addTearDown(() => deleteDir(dir));
       final runtime = NabrilaRuntime(
         appKey: 'nbr_test',
         storageDir: () async => dir,
@@ -574,7 +575,7 @@ void main() {
       final noise = (await tester.runAsync(() => _noise(400, 1200)))!;
       addTearDown(noise.dispose);
       final dir = Directory.systemTemp.createTempSync('nabrila-encoding-test');
-      addTearDown(() => dir.deleteSync(recursive: true));
+      addTearDown(() => deleteDir(dir));
       final runtime = NabrilaRuntime(
         appKey: 'nbr_test',
         storageDir: () async => dir,

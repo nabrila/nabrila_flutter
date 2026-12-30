@@ -125,4 +125,47 @@ void main() {
       'data:image/jpeg;base64,$redacted',
     );
   });
+
+  test('a JWT right after a line break is hidden in a body read as text', () {
+    const jwt = 'eyJhbGciOi.eyJzdWIi.c2ln';
+    final body = jsonEncode({
+      'log': 'user 42\n$jwt\nend',
+      'fill': 'z' * 200000,
+    });
+    expect(
+      sanitizeBody(body),
+      startsWith(r'{"log":"user 42\n[REDACTED]\nend"'),
+    );
+  });
+
+  // What the patterns for `data:` URLs, `Authorization: [a]` and empty names
+  // could stumble on.
+  for (final unit in [
+    'data:',
+    'data:;',
+    'data%3A;',
+    'data:a/b;',
+    'data:a/b,',
+    'data:a/b,<',
+    'data:;base64,',
+    'data:;base64,A\n',
+    'data:;base64,AAAAAAAAAAAAAAAAA ',
+    'authorization: [',
+    'authorization: [a] ',
+    'token: token: ',
+    'token: password: " ',
+    'authorization: [a] token:\n',
+    "token:\ntoken: 'authorization: [a] ",
+    'authorization: {a:\n',
+    'token:\nCookie: a=1; ',
+    r'\neyJaaaaa',
+    r'\neyJaaaaa.',
+    'Bearer\u00a0',
+  ]) {
+    test('200,000 characters of ${jsonEncode(unit)}', () {
+      final text = unit * (maxParsedBody ~/ unit.length);
+      expect(redactText(text).length, lessThanOrEqualTo(text.length * 2));
+      expect(sanitizeBody(text)!.length, lessThanOrEqualTo(8000));
+    });
+  }
 }

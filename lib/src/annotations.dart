@@ -115,9 +115,53 @@ class AnnotationPainter extends CustomPainter {
 /// Largest PNG the SDK sends (architecture.md, section 3.4).
 const int maxPngBytes = 1500000;
 
+/// A PNG of [image], always sRGB at 8 bits per channel.
+///
+/// On a screen with wide color (most iPhones, Apple silicon Macs) the engine
+/// keeps its pictures at more bits, and its PNG of one has 16 per channel:
+/// larger, slower to make, and refused by the viewer.
 Future<Uint8List?> encodePng(ui.Image image) async {
-  final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  return data?.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  final narrow = await _to8Bits(image);
+  try {
+    final data = await (narrow ?? image).toByteData(
+      format: ui.ImageByteFormat.png,
+    );
+    return data?.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  } finally {
+    narrow?.dispose();
+  }
+}
+
+/// A copy of [image] at 8 bits per channel, or null when it already is. The
+/// engine clips to sRGB what only a wide screen can show. The size of a pixel
+/// tells them apart: `Image.colorSpace` says sRGB for the wide ones too.
+Future<ui.Image?> _to8Bits(ui.Image image) async {
+  final own = await image.toByteData(format: ui.ImageByteFormat.rawUnmodified);
+  if (own == null || own.lengthInBytes <= image.width * image.height * 4) {
+    return null;
+  }
+  final rgba = await image.toByteData();
+  if (rgba == null) return null;
+  final buffer = await ui.ImmutableBuffer.fromUint8List(
+    rgba.buffer.asUint8List(rgba.offsetInBytes, rgba.lengthInBytes),
+  );
+  final descriptor = ui.ImageDescriptor.raw(
+    buffer,
+    width: image.width,
+    height: image.height,
+    pixelFormat: ui.PixelFormat.rgba8888,
+  );
+  try {
+    final codec = await descriptor.instantiateCodec();
+    try {
+      return (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
+    }
+  } finally {
+    descriptor.dispose();
+    buffer.dispose();
+  }
 }
 
 /// A PNG, and how much smaller than the picture it was made from it is

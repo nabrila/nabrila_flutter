@@ -1,3 +1,34 @@
+## 0.8.2
+
+- **Privacy fix.** A `data:` URL inside a log line, a body, a path, a query value or a
+  `Location` or `Referer` header no longer shows the file it holds, also when its
+  base64 is split over lines.
+- **Privacy fix.** When a sensitive name has no value, as in `X-CSRF-Token:` right before
+  `Authorization: Token …`, the value of the next one is hidden too.
+- **Privacy fix.** An email or a token used as a key in a JSON body is hidden.
+- `authorization: {…}` over several lines is hidden to its end.
+- **Privacy fix.** A token after `Bearer` and a no-break space is hidden in a text with no
+  other space, and so is a JWT right after a line break in a body of over 200,000
+  characters.
+- **Privacy fix.** With `NabrilaDioInterceptor(captureBodies: true)`, a JSON body of over
+  200,000 characters could show a token that follows `Bearer` and a no-break space, or
+  what comes after a name like `token:` and an open single quote. Both are hidden again,
+  as in 0.8.0.
+- Saved reports no longer use up data while there is no usable network. Before one is
+  tried ahead of its time, the SDK asks with a request of one byte whether the server
+  takes it now, and sends the report only then.
+- When a team shares a key and comes back online together, a saved report that finds the
+  key over its limit is tried again within about 18 minutes, instead of up to an hour
+  later, and asks first.
+- With ten reports saved, the tenth goes about a minute after the others.
+- Fixed: on a screen with wide color, as most iPhones have, the screenshot was a PNG of
+  16 bits per channel, which the viewer refused: the report opened without it. It is now
+  always 8 bits per channel in sRGB, which is also smaller and quicker to make, so a
+  screen with many photos more often keeps its full size. The same goes for the pictures
+  of the replay where they are PNG.
+- On Android, a replay video whose colors came out clearly wrong, as in a green one, is no
+  longer sent. The report goes out with the single pictures.
+
 ## 0.8.1
 
 - The report opens at once. It used to wait until the screenshot was ready to send,

@@ -423,8 +423,7 @@ class NabrilaRuntime {
 /// (emails, JWTs, long tokens) redacted.
 String routeName(String route) {
   final cut = route.indexOf(RegExp('[?#]'));
-  final path = cut < 0 ? route : route.substring(0, cut);
-  return path.split('/').map(redactPathSegment).join('/');
+  return redactPath(cut < 0 ? route : route.substring(0, cut));
 }
 
 /// Tells apart the lines a program prints from the console dump of a

@@ -145,15 +145,18 @@ Future<ui.Image> paintOver(
   double scale, {
   void Function(Canvas canvas)? paintExtra,
 }) async {
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder)..drawImage(raw, Offset.zero, Paint());
-  paintMaskShapes(canvas, shapes, scale);
-  paintExtra?.call(canvas);
-  final picture = recorder.endRecording();
   try {
-    return await picture.toImage(raw.width, raw.height);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..drawImage(raw, Offset.zero, Paint());
+    paintMaskShapes(canvas, shapes, scale);
+    paintExtra?.call(canvas);
+    final picture = recorder.endRecording();
+    try {
+      return await picture.toImage(raw.width, raw.height);
+    } finally {
+      picture.dispose();
+    }
   } finally {
-    picture.dispose();
     raw.dispose();
   }
 }
