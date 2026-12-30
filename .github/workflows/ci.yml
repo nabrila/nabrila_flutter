@@ -21,8 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest Flutter the SDK supports (pubspec.yaml) and the current stable, which is
-        # what pub.dev scores with. Both are raised on purpose, never by a new release.
+        # The oldest Flutter the SDK supports (pubspec.yaml) and the current stable. Both are
+        # raised on purpose, never by a new release.
         flutter-version: ['3.47.6', '3.50.1']
     steps:
       # Actions pinned by commit SHA (tag in the comment) so a moved tag cannot change what runs.
@@ -41,9 +41,21 @@ jobs:
       - run: flutter test
         working-directory: example
       - run: dart pub publish --dry-run
-      # The same analysis pub.dev runs: fails on any lost pub point.
-      - if: matrix.flutter-version == '3.50.1'
-        run: |
+
+  # The same analysis pub.dev runs, on the version it scores with: fails on any lost pub point.
+  # A job of its own because it takes as long as all the tests and needs nothing from them.
+  pub-points:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+      - run: |
           dart pub global activate pana 0.23.19
           dart pub global run pana --no-warning --exit-code-threshold 0 .
 

@@ -947,7 +947,6 @@ void main() {
             locate: (_) => throw StateError('unexpected point'),
             capture: ScreenCapture(
               image: image!,
-              png: Uint8List.fromList([1, 2, 3]),
               logicalSize: const Size(100, 100),
             ),
             runtime: runtime,

@@ -275,7 +275,7 @@ void main() {
       Block(const Rect.fromLTRB(0.5, 0.0, 1.0, 0.5)),
     ]);
     expect(png, isNotNull);
-    expect(png!.length, lessThanOrEqualTo(maxPngBytes));
-    expect(png.sublist(0, 4), [0x89, 0x50, 0x4e, 0x47]);
+    expect(png!.bytes.length, lessThanOrEqualTo(maxPngBytes));
+    expect(png.bytes.sublist(0, 4), [0x89, 0x50, 0x4e, 0x47]);
   });
 }

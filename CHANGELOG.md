@@ -1,3 +1,31 @@
+## 0.8.1
+
+- The report opens at once. It used to wait until the screenshot was ready to send,
+  which on a screen with many photos took over half a second on a fast computer and
+  longer on a phone. That is now done while the person draws and writes.
+- The screenshot is always of the moment the report was opened. One over 1.5 MB is
+  made smaller from the same picture; before, the screen was photographed again.
+- A phone that cannot make the screenshot file tries once more when the report is
+  sent, and then sends it without a picture. Before, the report did not open.
+  Drawings are still never left out: if they cannot be added, nothing is sent.
+- Saved reports go out sooner once the network is back. Opening the app, or returning
+  to it, tries the ones that only the network delayed, and the first report that gets
+  through takes the rest with it. Before, each one waited for its own next try, up to
+  an hour and a bit later. Without a network, opening the app tries at most once every
+  few minutes, and a wait the server asked for is never cut short.
+- **Privacy fix.** A request to a `data:` URL, which holds the file itself, is recorded as
+  `data:image/jpeg;base64,[REDACTED]`. Before, the report carried the first 2,000 characters
+  of the file, which in a photo can say where it was taken.
+- Fixed: a long text of repeated `eyJ-` could block the app while it was redacted.
+- On Android, the replay video is ready sooner when a report is sent: its pictures are
+  handed to the encoder a row at a time. The video is the same.
+- With `NabrilaDioInterceptor(captureBodies: true)`, a large JSON body takes less of
+  the app's UI thread. Its preview is built from the object Dio already decoded, and
+  no longer by writing up to 200,000 characters of JSON and reading them back.
+- A body with a value that is not JSON (`NaN`, a map whose keys are not strings) now
+  keeps its preview when that value comes well after what the preview shows. Before,
+  the whole preview was missing.
+
 ## 0.8.0
 
 - **Privacy fix.** A log with an `Authorization` header hides the credentials of any

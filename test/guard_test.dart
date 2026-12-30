@@ -74,8 +74,8 @@ class _Faulty extends NabrilaRuntime {
     bool captureBodies = false,
     Map<String, Iterable<String>>? reqHeaders,
     Map<String, Iterable<String>>? resHeaders,
-    String? reqBody,
-    String? resBody,
+    Object? reqBody,
+    Object? resBody,
     int? startedIn,
     WatchedCall? call,
   }) => _maybe(

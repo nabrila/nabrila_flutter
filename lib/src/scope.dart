@@ -48,6 +48,9 @@ class _NabrilaScopeState extends State<NabrilaScope>
   Map<String, Object?> Function(ReportInput input)? _manifest;
   ReportSummary _summary = const ReportSummary();
   ReplayTake? _replay;
+
+  /// Ends when the PNG of the last capture is made or given up.
+  Future<void>? _encoding;
   ShakeTrigger? _shake;
   RouteDiscovery? _routes;
   bool _busy = false;
@@ -427,6 +430,9 @@ class _NabrilaScopeState extends State<NabrilaScope>
         );
       });
       handedOff = true;
+      // The PNG is made while the person marks the picture, which is all the
+      // flow needs.
+      _encoding = capture.prepare(after: _encoding);
     } finally {
       if (!handedOff) {
         capture?.dispose();

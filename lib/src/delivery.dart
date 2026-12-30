@@ -21,8 +21,8 @@ import 'uploader.dart';
 /// refusal of the team's plan (month used up, app paused) is not for good:
 /// the report waits for the 1st or for the team to change its plan.
 /// Whatever could not go out is tried again when the app starts, when it
-/// comes back to the foreground, and on a growing timer while it stays open
-/// (the [OutboxDrain]).
+/// comes back to the foreground, when another report reaches the server, and
+/// on a growing timer while it stays open (the [OutboxDrain]).
 class ReportDelivery {
   ReportDelivery({
     required this.client,
@@ -45,6 +45,7 @@ class ReportDelivery {
       onSent: onSent,
       outbox: _outboxOnce,
       clock: _clock,
+      random: _random,
     );
   }
 
@@ -81,6 +82,9 @@ class ReportDelivery {
 
   /// Sends every waiting report that is due, oldest first.
   Future<void> drain() => _drain.drain();
+
+  /// The app was opened or came back to the foreground.
+  Future<void> wake() => _drain.wake();
 
   /// Deletes every saved report and every link not seen yet.
   Future<void> discardAll() async {
@@ -193,6 +197,7 @@ class ReportDelivery {
         ),
       );
       if (pending != null) await quietly(() => _drain.wakeHeld(pending));
+      _drain.reachedWatched(pending?.endpoint ?? endpoint);
       return DeliveryOutcome.sent(result);
     } on UploadException catch (e) {
       if (epoch != _drain.epoch) {
@@ -201,12 +206,7 @@ class ReportDelivery {
         return DeliveryOutcome.failed(e.failure, saved: false);
       }
       if (e.retryable && pending != null) {
-        await quietly(
-          () => pending.failed(
-            retryAfter: e.retryAfter,
-            waitsForPlan: e.waitsForPlan,
-          ),
-        );
+        await quietly(() => _drain.failed(pending, e));
         if (e.waitsForPlan) {
           _drain.plan.active = true;
           await quietly(() => _drain.plan.holdOthers(pending));

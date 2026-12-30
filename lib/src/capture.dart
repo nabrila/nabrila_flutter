@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'annotations.dart';
+import 'guard.dart';
 import 'masking/mask_shape.dart';
 import 'masking/mask_touches.dart';
 import 'native_views.dart';
@@ -15,29 +16,99 @@ import 'replay/replay_masks.dart';
 /// Longest side of the exported PNG, in pixels.
 const int maxImageSide = 1440;
 
-/// A frozen frame of the app and its PNG encoding.
+/// A frozen frame of the app, already masked, and the PNG a report sends of
+/// it. The flow only needs the picture, so it opens right away and the PNG is
+/// made meanwhile (see [prepare]).
 class ScreenCapture {
   ScreenCapture({
     required this.image,
-    required this.png,
     required this.logicalSize,
+    this._compose = composeAnnotated,
   });
 
   final ui.Image image;
-  final Uint8List png;
   final Size logicalSize;
+  final Future<FittedPng?> Function(
+    ui.Image base,
+    List<Annotation> annotations, {
+    double from,
+    bool Function()? stop,
+  })
+  _compose;
 
-  void dispose() => image.dispose();
+  Future<FittedPng?>? _bare;
+  bool _failed = false;
+  bool _sending = false;
+  bool _disposed = false;
+
+  /// Starts on the PNG while the person marks the picture, once [after] (the
+  /// PNG of an earlier capture) is over: only one is made at a time. The
+  /// answer ends with the work and never fails.
+  Future<void> prepare({Future<void>? after}) async {
+    if (!_disposed) await (_bare ??= _encode(image, after: after));
+  }
+
+  /// The PNG to send, with [annotations] on it, waiting for the one being
+  /// made. Null when the phone cannot make it, not even on a second try: the
+  /// report goes without a picture. It never leaves out the [annotations]; it
+  /// throws [AnnotationsLostException].
+  Future<Uint8List?> toSend(List<Annotation> annotations) async {
+    // Held to the end: a flow that closes meanwhile does not stop the report.
+    final held = image.clone();
+    _sending = true;
+    try {
+      final bare = await _bare;
+      if (annotations.isEmpty) {
+        return (bare ?? await (_bare = _encode(held)))?.bytes;
+      }
+      final FittedPng? drawn;
+      try {
+        // At the size the bare one was sent at: going down to it again from
+        // the full picture would encode a big photo screen several times.
+        drawn = await _compose(held, annotations, from: bare?.scale ?? 1);
+      } on Object {
+        throw AnnotationsLostException();
+      }
+      return drawn?.bytes ?? (throw AnnotationsLostException());
+    } finally {
+      _sending = false;
+      held.dispose();
+    }
+  }
+
+  Future<FittedPng?> _encode(ui.Image picture, {Future<void>? after}) async {
+    // A handle of its own: the flow may close, and let go of [image], while
+    // the engine reads it.
+    final own = picture.clone();
+    try {
+      await after;
+      return await _compose(own, const [], stop: () => _disposed && !_sending);
+    } on Object catch (error, stack) {
+      // One internal error per capture, however many times it is tried.
+      if (!_failed) SdkGuard.record('capture.png', error, stack);
+      _failed = true;
+      return null;
+    } finally {
+      own.dispose();
+    }
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    image.dispose();
+  }
 }
 
 /// Freezes [boundary] with `RepaintBoundary.toImage`. The text and images
 /// of every `NabrilaMask` and the value of every text field under [root] are
 /// covered by opaque shapes drawn over the picture, the same ones the replay
-/// uses. The picture is at most [maxImageSide] px on its longest side; if the
-/// PNG is over 1.5 MB it is captured again with a lower `pixelRatio`. Native
+/// uses. The picture is at most [maxImageSide] px on its longest side. Native
 /// views under [root] are marked with [nativeLabel] (see
 /// [paintNativePlaceholders]). While one of the [touches] may have lit
-/// something in a mask, every mask is covered whole.
+/// something in a mask, every mask is covered whole. Everything is covered
+/// before the picture is returned, and the app is never photographed again:
+/// a PNG over 1.5 MB is made smaller from this same picture.
 ///
 /// When something private is still out of its place after about half a second
 /// (a page that shows an old picture, a finger that carries it, the menu of a
@@ -53,56 +124,41 @@ Future<ScreenCapture?> captureBoundary(
 }) async {
   final logical = boundary.size;
   if (logical.isEmpty) return null;
-  var ratio = math.min(
+  final ratio = math.min(
     devicePixelRatio,
     maxImageSide / math.max(logical.width, logical.height),
   );
 
   SchedulerBinding.instance.scheduleFrame();
   await SchedulerBinding.instance.endOfFrame;
-  while (true) {
-    // A page transition can show an old picture of the screen that is not
-    // where the masks were measured (CL-04): wait for it to end.
-    if (root != null && !await _settled(root, boundary, touches)) {
-      return _hidden(logical, ratio, hiddenLabel);
-    }
-    // Shapes and native view rects are measured together in the same frame
-    // as `toImage`, with no `await` between, or they would not match.
-    var fields = const <MaskShape>[];
-    var native = const <Rect>[];
-    try {
-      if (root != null) {
-        final scan = scanMasks(root, boundary, touches: touches);
-        fields = scan.shapes;
-        native = scan.native;
-      }
-    } on Object {
-      // A field that cannot be placed would be exported in the clear.
-      return _hidden(logical, ratio, hiddenLabel);
-    }
-    var image = await boundary.toImage(pixelRatio: ratio);
-    if (native.isNotEmpty || fields.isNotEmpty) {
-      image = await _marked(image, native, ratio, nativeLabel, fields);
-    }
-    final png = await encodePng(image);
-    if (png == null) {
-      image.dispose();
-      return null;
-    }
-    if (png.length <= maxPngBytes || ratio <= 0.3) {
-      return ScreenCapture(image: image, png: png, logicalSize: logical);
-    }
-    image.dispose();
-    ratio *= 0.75;
+  // A page transition can show an old picture of the screen that is not
+  // where the masks were measured (CL-04): wait for it to end.
+  if (root != null && !await _settled(root, boundary, touches)) {
+    return _hidden(logical, ratio, hiddenLabel);
   }
+  // Shapes and native view rects are measured together in the same frame
+  // as `toImage`, with no `await` between, or they would not match.
+  var fields = const <MaskShape>[];
+  var native = const <Rect>[];
+  try {
+    if (root != null) {
+      final scan = scanMasks(root, boundary, touches: touches);
+      fields = scan.shapes;
+      native = scan.native;
+    }
+  } on Object {
+    // A field that cannot be placed would be exported in the clear.
+    return _hidden(logical, ratio, hiddenLabel);
+  }
+  var image = await boundary.toImage(pixelRatio: ratio);
+  if (native.isNotEmpty || fields.isNotEmpty) {
+    image = await _marked(image, native, ratio, nativeLabel, fields);
+  }
+  return ScreenCapture(image: image, logicalSize: logical);
 }
 
 /// A picture of the size it would have had, with nothing of the app in it.
-Future<ScreenCapture?> _hidden(
-  Size logical,
-  double ratio,
-  String? label,
-) async {
+Future<ScreenCapture> _hidden(Size logical, double ratio, String? label) async {
   final size = Size(
     (logical.width * ratio).ceilToDouble(),
     (logical.height * ratio).ceilToDouble(),
@@ -116,12 +172,7 @@ Future<ScreenCapture?> _hidden(
   } finally {
     picture.dispose();
   }
-  final png = await encodePng(image);
-  if (png == null) {
-    image.dispose();
-    return null;
-  }
-  return ScreenCapture(image: image, png: png, logicalSize: logical);
+  return ScreenCapture(image: image, logicalSize: logical);
 }
 
 /// Frames to wait for a snapshot transition to end (about half a second).

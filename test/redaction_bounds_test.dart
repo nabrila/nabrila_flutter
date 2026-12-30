@@ -106,4 +106,23 @@ void main() {
       }
     }
   });
+
+  // The only place to cut is the space at its end, so all of it is read: the
+  // most a body may bring. When every `eyJ` was tried again to the end of its
+  // run this took longer than the runner waits.
+  test('a run of false JWT starts is read once', () {
+    final run = '${'eyJ-' * (maxParsedBody ~/ 4 - 1)}eyJ ';
+    expect(sanitizeBody(run), clip(run, 8000));
+    expect(redactText(run), run);
+    expect(redactText('${run}eyJhbGciOi.eyJzdWIi.c2ln'), '$run$redacted');
+    expect(redactText('${run.trimRight()}hbGciOi.eyJzdWIi.c2ln'), redacted);
+  });
+
+  test('nothing of the file in a data: URL is kept, however long', () {
+    final photo = '/9j/4AAQSkZJRgABAQ+A' * 50000;
+    expect(
+      sanitizeUrl(Uri.parse('data:image/jpeg;base64,$photo')),
+      'data:image/jpeg;base64,$redacted',
+    );
+  });
 }

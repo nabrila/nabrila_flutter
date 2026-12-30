@@ -95,7 +95,7 @@ internal class VideoEncoder(private val cacheDir: File) {
         setInteger(MediaFormat.KEY_FRAME_RATE, 1)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 30)
         setInteger(MediaFormat.KEY_BIT_RATE, video.bitrateRange.clamp(bitrate))
-        // The colors [writeYuv] writes, named: a player that has to guess
+        // The colors [YuvWriter] writes, named: a player that has to guess
         // shows others.
         nameColors(this)
         // B-frames would reorder samples, even in a short burst.
@@ -122,6 +122,7 @@ internal class VideoEncoder(private val cacheDir: File) {
       muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
       val drain = Drain(codec, muxer, picture)
       val pixels = IntArray(width * height)
+      val writer = YuvWriter(width, height)
       val options = BitmapFactory.Options().apply { inMutable = true }
       // Puts a frame in [pixels]; false leaves there the one it had.
       fun load(jpeg: ByteArray): Boolean {
@@ -155,7 +156,8 @@ internal class VideoEncoder(private val cacheDir: File) {
         check(loaded) { "no frame can be read" }
         val input = drain.inputBuffer()
         val image = codec.getInputImage(input) ?: error("no input image")
-        writeYuv(image, pixels, width, height)
+        val (y, u, v) = image.planes.map { YuvPlane(it.buffer, it.rowStride, it.pixelStride) }
+        writer.write(pixels, y, u, v)
         if (first == null) {
           first = Luma.of(pixels, width, height)
           firstUs = ms * 1000
@@ -302,51 +304,11 @@ internal class VideoEncoder(private val cacheDir: File) {
 
     private const val YUV420_FLEXIBLE = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
 
-    /** What [writeYuv] writes, in the words of the file. */
+    /** What [YuvWriter] writes, in the words of the file. */
     fun nameColors(format: MediaFormat) {
       format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
       format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
       format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
-    }
-
-    /**
-     * RGB to limited-range YUV 4:2:0 into the encoder's own planes, honoring
-     * their strides (each vendor lays them out differently). Chroma is the
-     * average of each 2x2 block, so thin colored text stays clean.
-     */
-    fun writeYuv(image: android.media.Image, argb: IntArray, width: Int, height: Int) {
-      val planes = image.planes
-      val y = planes[0]
-      val yBuf = y.buffer
-      for (row in 0 until height) {
-        val base = row * y.rowStride
-        for (col in 0 until width) {
-          val p = argb[row * width + col]
-          yBuf.put(base + col * y.pixelStride, Bt709.y((p shr 16) and 0xff, (p shr 8) and 0xff, p and 0xff).toByte())
-        }
-      }
-      val u = planes[1]
-      val v = planes[2]
-      val uBuf = u.buffer
-      val vBuf = v.buffer
-      for (row in 0 until height / 2) {
-        for (col in 0 until width / 2) {
-          var r = 0
-          var g = 0
-          var b = 0
-          for (dy in 0..1) for (dx in 0..1) {
-            val p = argb[(row * 2 + dy) * width + col * 2 + dx]
-            r += (p shr 16) and 0xff
-            g += (p shr 8) and 0xff
-            b += p and 0xff
-          }
-          r = r shr 2
-          g = g shr 2
-          b = b shr 2
-          uBuf.put(row * u.rowStride + col * u.pixelStride, Bt709.u(r, g, b).toByte())
-          vBuf.put(row * v.rowStride + col * v.pixelStride, Bt709.v(r, g, b).toByte())
-        }
-      }
     }
 
     fun isSoftware(name: String) = name.startsWith("OMX.google.") || name.startsWith("c2.android.")

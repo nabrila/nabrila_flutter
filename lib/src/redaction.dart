@@ -12,6 +12,9 @@ const int maxParsedBody = 200000;
 const int _maxHeaders = 50;
 const int _maxHeaderValue = 1000;
 
+/// How far the comma that ends the header of a `data:` URL is looked for.
+const int _maxDataHeader = 256;
+
 /// How far past what is kept a long text is still read, so a secret at the
 /// edge is seen whole.
 const int _cutMargin = 4096;
@@ -19,6 +22,12 @@ const int _cutMargin = 4096;
 /// A cut body must give this much past the preview before its first
 /// characters can be trusted.
 const int _cutSlack = 1000;
+
+/// For the preview of a decoded body: how much is kept, how much of a cut body
+/// is redacted first, and what that must leave.
+const int maxBodyPreview = _maxBodyPreview;
+const int firstHead = _maxBodyPreview + _cutMargin;
+const int trustedPreview = _maxBodyPreview + _cutSlack;
 const int _maxCachedNames = 256;
 const int _maxCachedNameLength = 64;
 
@@ -85,8 +94,27 @@ bool _judgeName(String name) {
   return false;
 }
 
+final RegExp _mediaType = RegExp(r'^[\w.+-]+/[\w.+-]+');
+final RegExp _base64Mark = RegExp(r';base64$', caseSensitive: false);
+
+/// A `data:` URL is the file itself (a photo, with where it was taken): only
+/// its type is kept. [rest] is what follows `data:`.
+String _sanitizeDataUrl(String rest) {
+  final head = clip(rest, _maxDataHeader);
+  final comma = head.indexOf(',');
+  if (comma < 0) return 'data:$redacted';
+  final header = head.substring(0, comma);
+  final type = (_mediaType.stringMatch(header) ?? '')
+      .split('/')
+      .map(redactPathSegment)
+      .join('/');
+  final base64 = _base64Mark.hasMatch(header) ? ';base64' : '';
+  return 'data:${redactText(type)}$base64,$redacted';
+}
+
 /// Drops user info and fragment, and redacts sensitive query values.
 String sanitizeUrl(Uri uri) {
+  if (uri.isScheme('data')) return _sanitizeDataUrl(uri.path);
   final query = uri.hasQuery
       ? uri.query.split('&').map((p) => _redactPair(p, query: true)).join('&')
       : null;
@@ -436,9 +464,18 @@ final RegExp _authScheme = RegExp(
   caseSensitive: false,
 );
 
-final RegExp _jwt = RegExp(
-  r'\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]*)+',
+/// A JWT, or a run that starts like one and has no such end. Every later `eyJ`
+/// of that run ends at the same place, so none of them is a JWT either: the run
+/// is taken whole and left as it is. With the end required, each `eyJ` was tried
+/// again, 9 s for 64,000 characters of `eyJ-eyJ-…`. Only a JWT holds a dot.
+final RegExp _jwtOrRun = RegExp(
+  r'\beyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]*)+)?',
 );
+
+String _redactJwt(Match match) {
+  final run = match[0]!;
+  return run.contains('.') ? redacted : run;
+}
 
 /// A match starts only where a run of local-part characters starts: without
 /// the lookbehind, a long run with no `@` (a base64 or padded body) was
@@ -674,7 +711,7 @@ String _redact(String text, bool truncated) {
       _authHint.hasMatch(out)) {
     out = out.replaceAllMapped(_authScheme, (m) => '${m[1]} $redacted');
   }
-  if (out.contains('eyJ')) out = out.replaceAll(_jwt, redacted);
+  if (out.contains('eyJ')) out = out.replaceAllMapped(_jwtOrRun, _redactJwt);
   if (out.contains(':') || out.contains('=')) {
     out = _redactPairs(out, truncated);
   }

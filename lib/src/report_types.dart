@@ -113,6 +113,9 @@ class PendingReport {
     if (attempts < 0) {
       throw const FormatException('negative attempts');
     }
+    // Unreadable: the reason of the wait is not known, so it is not cut short.
+    final asked = json['askedUntil'];
+    final askedUntil = asked is String ? DateTime.tryParse(asked) : null;
     return PendingReport(
         store,
         name,
@@ -132,7 +135,11 @@ class PendingReport {
           ? json['keyToken'] as String
           : null
       ..shown = json['shown'] == true
-      ..waitsForPlan = json['waitsForPlan'] == true;
+      ..waitsForPlan = json['waitsForPlan'] == true
+      ..waitsForNetwork =
+          json['waitsForNetwork'] == true &&
+          (asked == null || askedUntil != null)
+      ..askedUntil = askedUntil;
   }
 
   final PendingStore _store;
@@ -169,6 +176,15 @@ class PendingReport {
   /// the plan, up to [ReportOutbox.maxPlanAge], instead of backing off.
   bool waitsForPlan = false;
 
+  /// It waits only because the network failed: nobody asked for this wait, so
+  /// it may be cut short (`NetworkWake`). False for an entry saved by an
+  /// older SDK, whose reason is not known.
+  bool waitsForNetwork = false;
+
+  /// Until when the server last asked to wait (`Retry-After`): never tried
+  /// early before then.
+  DateTime? askedUntil;
+
   bool get sent => sentId != null;
 
   /// Nothing left to do: the link was seen and the key, if needed, stored.
@@ -198,6 +214,13 @@ class PendingReport {
     return wait <= Duration.zero || wait > longest * 1.25;
   }
 
+  /// Whether this report, not due yet, may be tried at [now]: only the
+  /// network delays it, and any wait the server asked for has passed.
+  bool mayGoEarly(DateTime now) {
+    final asked = askedUntil;
+    return waitsForNetwork && (asked == null || !now.isBefore(asked));
+  }
+
   /// Records a failed attempt and waits longer before the next one: 30 s,
   /// 1, 2, 4, 8 minutes and so on, up to an hour, with some jitter so many
   /// phones that lost the same network do not all come back at once. The
@@ -206,9 +229,27 @@ class PendingReport {
   /// With [waitsForPlan] the plan refused it: it waits what the server asked
   /// (the reset of the month), a day at most, plus a spread, and lives up to
   /// [ReportOutbox.maxPlanAge] from then on.
-  Future<void> failed({Duration? retryAfter, bool waitsForPlan = false}) async {
+  ///
+  /// [network] says that nothing answered. An [early] attempt, made before
+  /// its time, does not count: the report keeps the wait it had, unless the
+  /// server asked for a longer one.
+  Future<void> failed({
+    Duration? retryAfter,
+    bool waitsForPlan = false,
+    bool network = false,
+    bool early = false,
+  }) async {
+    if (retryAfter != null && !waitsForPlan) {
+      askedUntil = _store.now().add(retryAfter);
+    }
+    if (early && !waitsForPlan) {
+      if (retryAfter == null) return;
+      if (askedUntil!.isAfter(nextAt)) nextAt = askedUntil!;
+      return _save();
+    }
     attempts++;
     this.waitsForPlan = waitsForPlan;
+    waitsForNetwork = network;
     if (waitsForPlan) {
       var wait = retryAfter ?? maxPlanWait;
       if (wait.isNegative) wait = Duration.zero;
@@ -231,6 +272,7 @@ class PendingReport {
   /// its bytes for nothing.
   Future<void> waitLike(PendingReport held) async {
     waitsForPlan = true;
+    waitsForNetwork = false;
     if (held.nextAt.isAfter(nextAt)) nextAt = held.nextAt;
     await _save();
   }
@@ -259,6 +301,8 @@ class PendingReport {
   }) async {
     sentId = id;
     waitsForPlan = false;
+    waitsForNetwork = false;
+    askedUntil = null;
     this.held = held;
     this.keyStoredOnServer = keyStoredOnServer;
     this.expiresAt = expiresAt;
@@ -306,6 +350,8 @@ class PendingReport {
     'keyToken': keyToken,
     'shown': shown,
     if (waitsForPlan) 'waitsForPlan': true,
+    if (waitsForNetwork) 'waitsForNetwork': true,
+    if (askedUntil != null) 'askedUntil': askedUntil!.toIso8601String(),
   };
 }
 

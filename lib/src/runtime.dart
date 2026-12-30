@@ -10,6 +10,7 @@ import 'delivery.dart';
 import 'events.dart';
 import 'events_store.dart';
 import 'guard.dart';
+import 'json_preview.dart';
 import 'manifest.dart';
 import 'redaction.dart';
 import 'remote_config.dart';
@@ -313,8 +314,8 @@ class NabrilaRuntime {
     bool captureBodies = false,
     Map<String, Iterable<String>>? reqHeaders,
     Map<String, Iterable<String>>? resHeaders,
-    String? reqBody,
-    String? resBody,
+    Object? reqBody,
+    Object? resBody,
     int? startedIn,
     WatchedCall? call,
   }) {
@@ -338,8 +339,8 @@ class NabrilaRuntime {
         resHeaders: captureBodies && resHeaders != null
             ? sanitizeHeaders(resHeaders)
             : null,
-        reqBodyPreview: captureBodies ? sanitizeBody(reqBody) : null,
-        resBodyPreview: captureBodies ? sanitizeBody(resBody) : null,
+        reqBodyPreview: captureBodies ? bodyPreview(reqBody) : null,
+        resBodyPreview: captureBodies ? bodyPreview(resBody) : null,
       );
       buffer.add(event);
       if (call != null) {

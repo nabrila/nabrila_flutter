@@ -35,10 +35,10 @@ enum VideoEncoder {
   /// H.264 sample per frame at its time.
   /// A constant quality is used where the encoder supports it. iPhones usually
   /// only take a bitrate: there `VideoBudget` gives each frame what it needs
-  /// for that quality.
+  /// for that quality. It stops, and throws, at the first frame after `wanted` says no.
   static func encode(
     frames: [Data], times: [Int], width rawWidth: Int, height rawHeight: Int,
-    quality rawQuality: Double, byQuality: Bool = supportsQuality
+    quality rawQuality: Double, byQuality: Bool = supportsQuality, wanted: () -> Bool = { true }
   ) throws -> Data {
     guard frames.count == times.count, !frames.isEmpty, rawWidth > 0, rawHeight > 0 else {
       throw NativeError(code: "video_args")
@@ -91,6 +91,7 @@ enum VideoEncoder {
     var latest: CVPixelBuffer?
     var waiting: [Int] = []
     for (at, index) in kept.enumerated() {
+      guard wanted() else { throw NativeError(code: "video_unwanted") }
       try autoreleasepool {
         waiting.append(at)
         let made = decode(frames[index]).flatMap {

@@ -182,19 +182,23 @@ void main() {
     Canvas(recorder).drawPaint(Paint()..color = const Color(0xFFFFFFFF));
     final base = await recorder.endRecording().toImage(10, 10);
     final png = Uint8List.fromList([1, 2, 3]);
-    expect(await screenshotToSend(base, png, const []), same(png));
-    await expectLater(
-      screenshotToSend(base, png, [
-        Block(const Rect.fromLTRB(0, 0, 1, 1)),
-      ], compose: (_, _) async => null),
-      throwsA(isA<AnnotationsLostException>()),
-    );
-    await expectLater(
-      screenshotToSend(base, png, [
-        Block(const Rect.fromLTRB(0, 0, 1, 1)),
-      ], compose: (_, _) async => throw StateError('gpu')),
-      throwsA(isA<AnnotationsLostException>()),
-    );
+    for (final broken in [
+      () async => null,
+      () async => throw StateError('gpu'),
+    ]) {
+      final capture = ScreenCapture(
+        image: base.clone(),
+        logicalSize: const Size(10, 10),
+        compose: (_, annotations, {from = 1, stop}) async =>
+            annotations.isEmpty ? (bytes: png, scale: 1.0) : await broken(),
+      );
+      expect(await capture.toSend(const []), same(png));
+      await expectLater(
+        capture.toSend([Block(const Rect.fromLTRB(0, 0, 1, 1))]),
+        throwsA(isA<AnnotationsLostException>()),
+      );
+      capture.dispose();
+    }
   });
 
   testWidgets('a label is never read inside a mask or a field (AUD-05)', (

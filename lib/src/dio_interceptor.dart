@@ -1,8 +1,5 @@
-import 'dart:convert';
-
 import 'package:dio/dio.dart';
 
-import 'events.dart' show clip;
 import 'guard.dart';
 import 'network_claims.dart';
 import 'redaction.dart';
@@ -83,9 +80,9 @@ class NabrilaDioInterceptor extends Interceptor {
       call: claim is CallClaim ? claim.call : null,
       reqHeaders: options.headers.map((k, v) => MapEntry(k, ['$v'])),
       resHeaders: response?.headers.map,
-      reqBody: captureBodies ? _text(options.data, options.contentType) : null,
+      reqBody: captureBodies ? _body(options.data, options.contentType) : null,
       resBody: captureBodies
-          ? _text(
+          ? _body(
               response?.data,
               response?.headers.value(Headers.contentTypeHeader),
             )
@@ -93,59 +90,13 @@ class NabrilaDioInterceptor extends Interceptor {
     );
   }
 
-  /// A text preview of [data], or null for bytes, files, streams and any
-  /// body whose [contentType] is not text: a photo is never serialized,
-  /// and its first bytes (EXIF, location) never reach the report.
-  String? _text(Object? data, String? contentType) {
+  /// [data] when it is text, a map or a list, or null for bytes, files,
+  /// streams and any body whose [contentType] is not text: a photo is never
+  /// serialized, and its first bytes (EXIF, location) never reach the report.
+  Object? _body(Object? data, String? contentType) {
     if (data == null) return null;
     if (contentType != null && !isTextContentType(contentType)) return null;
-    if (data is String) return data;
-    if (data is! Map && data is! List) return null;
     if (data is List<int>) return null;
-    try {
-      return _encodeHead(data, maxParsedBody);
-    } on Object {
-      return null;
-    }
+    return data is String || data is Map || data is List ? data : null;
   }
-}
-
-/// `jsonEncode(data)`, stopping once there is more than the [limit] that
-/// [sanitizeBody] reads: a list of megabytes is not written out to be cut.
-String _encodeHead(Object? data, int limit) {
-  final out = StringBuffer();
-  final parents = Set<Object>.identity();
-  void write(Object? value) {
-    if (value is String) {
-      out.write(jsonEncode(clip(value, limit)));
-    } else if (value == null || value is num || value is bool) {
-      out.write(jsonEncode(value));
-    } else if (value is! List && value is! Map) {
-      write((value as dynamic).toJson());
-    } else {
-      if (!parents.add(value)) throw JsonCyclicError(value);
-      if (value is List) {
-        out.write('[');
-        for (var i = 0; i < value.length && out.length <= limit; i++) {
-          if (i > 0) out.write(',');
-          write(value[i]);
-        }
-        out.write(']');
-      } else {
-        out.write('{');
-        var comma = '';
-        for (final entry in (value as Map).entries) {
-          if (out.length > limit) break;
-          out.write('$comma${jsonEncode(entry.key as String)}:');
-          comma = ',';
-          write(entry.value);
-        }
-        out.write('}');
-      }
-      parents.remove(value);
-    }
-  }
-
-  write(data);
-  return out.toString();
 }

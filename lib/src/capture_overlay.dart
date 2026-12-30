@@ -298,11 +298,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   }
 
   Future<SealedReport> _seal() async {
-    final png = await screenshotToSend(
-      widget.capture.image,
-      widget.capture.png,
-      _annotations,
-    );
+    final png = await widget.capture.toSend(_annotations);
     return sealReport(
       manifest: widget.buildManifest(
         ReportInput(note: _note.text, kind: _kind, element: _pointed?.toJson()),

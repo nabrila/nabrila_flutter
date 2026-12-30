@@ -120,36 +120,64 @@ Future<Uint8List?> encodePng(ui.Image image) async {
   return data?.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
 }
 
+/// A PNG, and how much smaller than the picture it was made from it is
+/// (1: same size).
+typedef FittedPng = ({Uint8List bytes, double scale});
+
 /// Draws [annotations] over [base] and encodes a PNG. If it is over
-/// [maxPngBytes] it shrinks the picture by a quarter and tries again.
-Future<Uint8List?> composeAnnotated(
+/// [maxPngBytes] it shrinks the picture by a quarter and tries again,
+/// starting at the scale [from]. With nothing to draw, the first PNG is
+/// [base] as it is.
+///
+/// It answers null when no size could be encoded, or when [stop], asked before
+/// each try, says that nobody needs the PNG any more.
+Future<FittedPng?> composeAnnotated(
+  ui.Image base,
+  List<Annotation> annotations, {
+  double from = 1,
+  bool Function()? stop,
+}) async {
+  for (var scale = from; scale >= 0.3; scale *= 0.75) {
+    if (stop?.call() ?? false) return null;
+    final bytes = scale == 1 && annotations.isEmpty
+        ? await encodePng(base)
+        : await _encodeDrawn(base, annotations, scale);
+    if (bytes != null && bytes.length <= maxPngBytes) {
+      return (bytes: bytes, scale: scale);
+    }
+  }
+  return null;
+}
+
+Future<Uint8List?> _encodeDrawn(
   ui.Image base,
   List<Annotation> annotations,
+  double scale,
 ) async {
-  var scale = 1.0;
-  Uint8List? bytes;
-  while (scale >= 0.3) {
-    final width = (base.width * scale).round().clamp(1, base.width);
-    final height = (base.height * scale).round().clamp(1, base.height);
-    final size = Size(width.toDouble(), height.toDouble());
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    canvas.drawImageRect(
-      base,
-      Rect.fromLTWH(0, 0, base.width.toDouble(), base.height.toDouble()),
-      Offset.zero & size,
-      Paint()..filterQuality = FilterQuality.medium,
-    );
-    paintAnnotations(canvas, size, annotations);
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(width, height);
+  final width = (base.width * scale).round().clamp(1, base.width);
+  final height = (base.height * scale).round().clamp(1, base.height);
+  final size = Size(width.toDouble(), height.toDouble());
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawImageRect(
+    base,
+    Rect.fromLTWH(0, 0, base.width.toDouble(), base.height.toDouble()),
+    Offset.zero & size,
+    Paint()..filterQuality = FilterQuality.medium,
+  );
+  paintAnnotations(canvas, size, annotations);
+  final picture = recorder.endRecording();
+  final ui.Image image;
+  try {
+    image = await picture.toImage(width, height);
+  } finally {
     picture.dispose();
-    bytes = await encodePng(image);
-    image.dispose();
-    if (bytes != null && bytes.length <= maxPngBytes) return bytes;
-    scale *= 0.75;
   }
-  return bytes;
+  try {
+    return await encodePng(image);
+  } finally {
+    image.dispose();
+  }
 }
 
 /// The drawings could not be put on the screenshot. The report is not sent:
@@ -158,25 +186,4 @@ Future<Uint8List?> composeAnnotated(
 class AnnotationsLostException implements Exception {
   @override
   String toString() => 'AnnotationsLostException';
-}
-
-/// The PNG to send: [png] as captured when there are no [annotations],
-/// otherwise [base] with them drawn on. Never falls back to the bare
-/// capture when drawing fails; it throws [AnnotationsLostException].
-Future<Uint8List> screenshotToSend(
-  ui.Image base,
-  Uint8List png,
-  List<Annotation> annotations, {
-  Future<Uint8List?> Function(ui.Image, List<Annotation>) compose =
-      composeAnnotated,
-}) async {
-  if (annotations.isEmpty) return png;
-  final Uint8List? drawn;
-  try {
-    drawn = await compose(base, annotations);
-  } on Object {
-    throw AnnotationsLostException();
-  }
-  if (drawn == null) throw AnnotationsLostException();
-  return drawn;
 }

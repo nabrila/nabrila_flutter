@@ -135,6 +135,30 @@
     {
       "in": "https://api.example.com:80/v1?cookie=x",
       "out": "https://api.example.com:80/v1?cookie=[REDACTED]"
+    },
+    {
+      "in": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAB+9k=",
+      "out": "data:image/jpeg;base64,[REDACTED]"
+    },
+    {
+      "in": "data:text/plain;charset=utf-8,token%3Dabc?x=1#f",
+      "out": "data:text/plain,[REDACTED]"
+    },
+    {
+      "in": "data:application/json;name=ana@x.com;base64,aGk=",
+      "out": "data:application/json;base64,[REDACTED]"
+    },
+    {
+      "in": "data:image/svg+xml,%3Csvg%2F%3E",
+      "out": "data:image/svg+xml,[REDACTED]"
+    },
+    {
+      "in": "data:,hello",
+      "out": "data:,[REDACTED]"
+    },
+    {
+      "in": "data:application/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk,x",
+      "out": "data:application/[REDACTED],[REDACTED]"
     }
   ],
   "headers": [
@@ -455,6 +479,38 @@
     {
       "in": "cookie=abc-1 status=200",
       "out": "cookie=[REDACTED] status=200"
+    },
+    {
+      "in": "x-eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk end",
+      "out": "x-[REDACTED] end"
+    },
+    {
+      "in": "eyJ-eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk end",
+      "out": "[REDACTED] end"
+    },
+    {
+      "in": "eyJ-eyJ-eyJ eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk",
+      "out": "eyJ-eyJ-eyJ [REDACTED]"
+    },
+    {
+      "in": "eyJabcde.eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk",
+      "out": "[REDACTED]"
+    },
+    {
+      "in": "eyJabcde.eyJabcde end",
+      "out": "eyJabcde.eyJabcde end"
+    },
+    {
+      "in": "eyJab.eyJabcde..x",
+      "out": "eyJab.[REDACTED]"
+    },
+    {
+      "in": "xeyJabcde.a.b _eyJabcde.a.b",
+      "out": "xeyJabcde.a.b _eyJabcde.a.b"
+    },
+    {
+      "in": "éeyJabcde.a.bé",
+      "out": "é[REDACTED]é"
     }
   ],
   "name": [

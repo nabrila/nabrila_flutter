@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -6,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'envelope.dart' show buildShareLink;
 import 'guard.dart';
 import 'background.dart';
+import 'network_wake.dart';
 import 'outbox.dart';
 import 'plan_holds.dart';
 import 'report_types.dart';
@@ -21,7 +23,8 @@ typedef OnReportSent = void Function(
 
 /// Sends, in the background, every saved report that is due (D28): when the
 /// app starts, when it comes back to the foreground, and on a timer that
-/// follows the next report waiting. Reports the open capture flow handles
+/// follows the next report waiting. Those delayed only by the network also go
+/// before their time ([NetworkWake]). Reports the open capture flow handles
 /// itself are [claimed] and left alone. Whatever went out and whose link the
 /// tester has not seen is announced in [delivered].
 class OutboxDrain {
@@ -31,7 +34,8 @@ class OutboxDrain {
     required this.onSent,
     required this._outbox,
     required this._clock,
-  }) {
+    required Random random,
+  }) : _network = NetworkWake(_clock, random) {
     plan = PlanHolds(_outbox, claimed);
   }
 
@@ -44,6 +48,7 @@ class OutboxDrain {
   final Set<String> claimed = {};
   final Set<String> discardedClaimed = {};
   late final PlanHolds plan;
+  final NetworkWake _network;
 
   /// Reports that went out after the tester closed the flow (or before the
   /// app was closed) and whose link nobody has seen yet.
@@ -64,8 +69,18 @@ class OutboxDrain {
   /// next waiting report is due.
   void start() {
     _closed = false;
-    _lifecycle ??= AppLifecycleListener(onResume: _drainQuietly);
-    _drainQuietly();
+    _lifecycle ??= AppLifecycleListener(onResume: _wakeQuietly);
+    _wakeQuietly();
+  }
+
+  void _wakeQuietly() => unawaited(SdkGuard.runAsync('drain', wake));
+
+  /// The app was opened or came back to the foreground: a drain that also
+  /// tries the reports delayed only by the network, at most once every few
+  /// minutes ([NetworkWake.floor]) while it keeps failing.
+  Future<void> wake() {
+    _network.request();
+    return drain();
   }
 
   /// A drain no one waits for: whatever goes wrong in it stops in the guard.
@@ -111,18 +126,46 @@ class OutboxDrain {
   /// [sent] went out while the tester watched: reports the plan held for the
   /// same app are due now.
   Future<void> wakeHeld(PendingReport sent) async {
-    final woke = await plan.wake(sent);
-    if (woke) {
-      if (_running != null) {
-        _drainAgain = true;
-      } else {
-        _drainQuietly();
-      }
+    if (await plan.wake(sent)) _drainSoon();
+  }
+
+  /// A report reached [endpoint] while the tester watched: the ones the
+  /// network delayed go now.
+  void reachedWatched(String endpoint) {
+    if (_network.reachedWatched(endpoint)) _drainSoon();
+  }
+
+  /// Records why [pending] did not go out, on disk and for the reports
+  /// waiting with it.
+  Future<void> failed(
+    PendingReport pending,
+    UploadException e, {
+    bool early = false,
+  }) {
+    _network.failed(
+      pending,
+      e.waitsForPlan ? null : e.retryAfter,
+      early: early,
+    );
+    return pending.failed(
+      retryAfter: e.retryAfter,
+      waitsForPlan: e.waitsForPlan,
+      network: e.failure == UploadFailure.network,
+      early: early,
+    );
+  }
+
+  void _drainSoon() {
+    if (_running != null) {
+      _drainAgain = true;
+    } else {
+      _drainQuietly();
     }
   }
 
-  /// Sends every waiting report that is due, oldest first. A call during a
-  /// running drain makes it go round once more and waits for it.
+  /// Sends every waiting report that is due (or that [NetworkWake] lets go
+  /// early), oldest first. A call during a running drain makes it go round
+  /// once more and waits for it.
   Future<void> drain() {
     if (_closed || SdkGuard.isOff) return Future.value();
     final running = _running;
@@ -162,7 +205,7 @@ class OutboxDrain {
         if (!p.sent && p.waitsForPlan && !p.dueAt(now)) p,
     ];
     plan.markScanned(held.isNotEmpty);
-    for (final pending in all) {
+    for (final pending in _network.begin(all)) {
       if (_closed || SdkGuard.isOff || before != epoch) return;
       if (claimed.contains(pending.name)) continue;
       if (!pending.sent) {
@@ -176,12 +219,14 @@ class OutboxDrain {
           continue;
         }
       }
+      final early = !pending.dueAt(_clock()) && _network.allows(pending);
       // One odd report never stops the others.
       try {
-        if (!await _drainOne(pending, held)) return;
+        if (!await _drainOne(pending, held, early: early)) return;
       } on Object catch (e) {
         if (before != epoch) return;
         debugPrint('nabrila: could not send a saved report: $e');
+        if (early && !pending.sent) continue;
         try {
           await pending.failed();
         } on Object {
@@ -195,8 +240,9 @@ class OutboxDrain {
   /// round should stop. A report the plan refuses is added to [held].
   Future<bool> _drainOne(
     PendingReport pending,
-    List<PendingReport> held,
-  ) async {
+    List<PendingReport> held, {
+    required bool early,
+  }) async {
     if (pending.sent) {
       if (!pending.shown) _announce(pending);
       if (pending.keyPending && pending.dueAt(_clock())) {
@@ -204,7 +250,7 @@ class OutboxDrain {
       }
       return true;
     }
-    if (!pending.dueAt(_clock())) return true;
+    if (!early && !pending.dueAt(_clock())) return true;
     final before = epoch;
     // A locked file (iOS before the first unlock) throws here and is tried
     // again later; it is not deleted.
@@ -232,6 +278,7 @@ class OutboxDrain {
       );
       if (_closed || before != epoch) return true;
       _announce(pending);
+      if (_network.reachedInPass(pending.endpoint)) _drainAgain = true;
       await wakeHeld(pending);
     } on UploadException catch (e) {
       if (before != epoch) return true;
@@ -239,10 +286,7 @@ class OutboxDrain {
         await pending.remove();
         return true;
       }
-      await pending.failed(
-        retryAfter: e.retryAfter,
-        waitsForPlan: e.waitsForPlan,
-      );
+      await failed(pending, e, early: early);
       if (e.waitsForPlan) {
         plan.active = true;
         held.add(pending);
@@ -319,6 +363,8 @@ class OutboxDrain {
         .map((p) => p.nextAt)
         .reduce((a, b) => a.isBefore(b) ? a : b);
     var wait = next.difference(_clock().toUtc());
+    final early = _network.wait;
+    if (early != null && early < wait) wait = early;
     if (wait < const Duration(seconds: 5)) wait = const Duration(seconds: 5);
     if (wait > PendingReport.maxWait) wait = PendingReport.maxWait;
     _timer = Timer(wait, _drainQuietly);

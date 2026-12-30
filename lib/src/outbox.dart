@@ -94,7 +94,9 @@ class ReportOutbox with SerialStore implements PendingStore {
       ..keyToken = latest.keyToken
       ..attempts = latest.attempts
       ..nextAt = latest.nextAt
-      ..waitsForPlan = latest.waitsForPlan;
+      ..waitsForPlan = latest.waitsForPlan
+      ..waitsForNetwork = latest.waitsForNetwork
+      ..askedUntil = latest.askedUntil;
     if (shown != null) report.shown = shown;
     if (keyPending != null) report.keyPending = keyPending;
     if (!report.keyPending) report.keyToken = null;
