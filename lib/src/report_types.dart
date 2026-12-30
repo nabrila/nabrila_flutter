@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'early_link.dart';
 import 'jitter.dart';
 
 // The plain types a report goes through, from sealing to the tester seeing
@@ -30,10 +31,15 @@ class UploadResult {
     required this.keyCustodyFailed,
     this.keyToken,
     this.held = false,
+    this.linkChanged = false,
   });
 
   final String id;
   final bool held;
+
+  /// The tester got another link while the report was being sent, and it does
+  /// not open: this one replaces it.
+  final bool linkChanged;
 
   /// `https://nabrila.com/r/<id>#k=<key>`. The key never reaches the server
   /// on the free plan.
@@ -128,6 +134,7 @@ class PendingReport {
       ..attempts = attempts
       ..sentId = json['sentId'] as String?
       ..expiresAt = json['expiresAt'] as String?
+      ..earlyId = json['earlyId'] is String ? json['earlyId'] as String : null
       ..held = json['held'] == true
       ..keyStoredOnServer = json['keyStoredOnServer'] == true
       ..keyPending = json['keyPending'] == true
@@ -171,6 +178,20 @@ class PendingReport {
 
   /// The tester already saw the link.
   bool shown = false;
+
+  /// The `id` of the link the tester already has, given while the report was
+  /// still being sent (D57). Null when they have none.
+  String? earlyId;
+
+  /// Whether the link the tester already has opens the report made as [id]:
+  /// there is nothing new to show them.
+  bool alreadyHas(String id, {required bool held}) => earlyId == id && !held;
+
+  /// Writes down which link the tester has; throws when the disk refuses.
+  Future<void> keepEarlyId(String? id) {
+    earlyId = id;
+    return _save();
+  }
 
   /// The team's plan refused it (month used up, app paused): it waits for
   /// the plan, up to [ReportOutbox.maxPlanAge], instead of backing off.
@@ -344,6 +365,7 @@ class PendingReport {
     'nextAt': nextAt.toIso8601String(),
     'sentId': sentId,
     'expiresAt': expiresAt,
+    if (earlyId != null) 'earlyId': earlyId,
     if (held) 'held': true,
     if (keyStoredOnServer) 'keyStoredOnServer': true,
     'keyPending': keyPending,
@@ -378,4 +400,16 @@ class DeliveryOutcome {
 class ReportShipment {
   SealedReport? sealed;
   PendingReport? pending;
+
+  /// The link shown while the report was still being sent, if it was.
+  EarlyLink? early;
+
+  /// The capture flow is gone.
+  bool closed = false;
+
+  /// Forgets the sealed report: the next send makes another one.
+  void unseal() {
+    sealed = null;
+    early = null;
+  }
 }

@@ -111,6 +111,7 @@ class NabrilaRuntime {
     appKey: appKey,
     clock: _wallClock,
     storageDir: _storageDir,
+    linkAtSend: () => config.linkAtSend(),
     keepKeyOnDevice: keepKeyOnDevice,
     onSent: (result, key, endpoint, appKey) => unawaited(
       sent.remember(

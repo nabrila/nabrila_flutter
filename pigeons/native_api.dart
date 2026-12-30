@@ -68,6 +68,23 @@ abstract class NabrilaNativeApi {
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   Uint8List jpeg(Uint8List rgba, int width, int height, int quality);
 
+  /// Whether a screenshot whose PNG weighs [pngBytes] is worth trying as a
+  /// JPEG. Asked before its pixels are read.
+  bool screenshotJpegMayPay(int pngBytes);
+
+  /// The JPEG to send instead of the PNG of [pngBytes] made from the same RGBA
+  /// picture, or null when the PNG goes: when it is not clearly lighter (the
+  /// rule is `ScreenshotJpeg`, in the shared native core), when the picture has
+  /// see-through parts or when it could not be made.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  Uint8List? screenshotJpeg(
+    Uint8List rgba,
+    int width,
+    int height,
+    int pngBytes,
+  );
+
   /// The `NBR1` envelope of an already-built [plain] payload, encrypted with
   /// the phone's AES-256-GCM (hardware backed). The same bytes as `sealPayload`
   /// for the same [key] (32 bytes), [iv] (12 bytes) and [flags] (0 to 255); an

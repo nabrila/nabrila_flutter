@@ -37,7 +37,11 @@ class DeliveredBanner extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  result.held ? strings.linkHeld : strings.deliveredLater,
+                  result.held
+                      ? strings.linkHeld
+                      : result.linkChanged
+                      ? strings.linkChanged
+                      : strings.deliveredLater,
                   style: const TextStyle(
                     color: FlowTokens.floatingIcon,
                     fontSize: 14,

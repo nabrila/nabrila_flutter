@@ -12,6 +12,7 @@ import com.nabrila.core.JpegEncoder
 import com.nabrila.core.OutboxFiles
 import com.nabrila.core.PhoneClass
 import com.nabrila.core.ProcessUsage
+import com.nabrila.core.ScreenshotJpeg
 import com.nabrila.core.ShakeDetector
 import com.nabrila.core.SystemVersion
 import com.nabrila.core.VideoEncoder
@@ -91,6 +92,11 @@ class NabrilaPlugin : FlutterPlugin, NabrilaNativeApi {
       require(width in 1L..Int.MAX_VALUE && height in 1L..Int.MAX_VALUE && quality in 0L..100L)
       jpeg.encode(rgba, width.toInt(), height.toInt(), quality.toInt())
     }
+
+  override fun screenshotJpegMayPay(pngBytes: Long): Boolean = ScreenshotJpeg.mayPay(pngBytes.toInt())
+
+  override suspend fun screenshotJpeg(rgba: ByteArray, width: Long, height: Long, pngBytes: Long): ByteArray? =
+    ScreenshotJpeg.insteadOf(pngBytes.toInt(), rgba, width.toInt(), height.toInt())
 
   // AES-256-GCM through the phone's crypto provider, on the channel's
   // background task queue. Over 2 MB the code says so and the details carry

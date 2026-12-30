@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import 'flow_tokens.g.dart';
+import 'screenshot_jpeg.dart';
 
 /// Something the tester drew. Coordinates are normalized to `0..1` so the same
 /// drawing works on the on-screen canvas and on the exported PNG.
@@ -112,7 +113,7 @@ class AnnotationPainter extends CustomPainter {
   bool shouldRepaint(AnnotationPainter oldDelegate) => true;
 }
 
-/// Largest PNG the SDK sends (architecture.md, section 3.4).
+/// Largest screenshot the SDK sends (architecture.md, section 3.4).
 const int maxPngBytes = 1500000;
 
 /// A PNG of [image], always sRGB at 8 bits per channel.
@@ -164,14 +165,16 @@ Future<ui.Image?> _to8Bits(ui.Image image) async {
   }
 }
 
-/// A PNG, and how much smaller than the picture it was made from it is
-/// (1: same size).
+/// A PNG, or the JPEG that goes instead of it, and how much smaller than the
+/// picture it was made from it is (1: same size).
 typedef FittedPng = ({Uint8List bytes, double scale});
 
-/// Draws [annotations] over [base] and encodes a PNG. If it is over
-/// [maxPngBytes] it shrinks the picture by a quarter and tries again,
-/// starting at the scale [from]. With nothing to draw, the first PNG is
-/// [base] as it is.
+/// Draws [annotations] over [base] and encodes a PNG, or a JPEG of the same
+/// pixels when it is clearly lighter (see [jpegInsteadOf]; never without
+/// [mayBeJpeg]). If what goes is over [maxPngBytes] it shrinks the picture by a
+/// quarter and tries again, starting at the scale [from]: a JPEG that fits
+/// keeps the size its PNG would lose. With nothing to draw, the first one is
+/// of [base] as it is.
 ///
 /// It answers null when no size could be encoded, or when [stop], asked before
 /// each try, says that nobody needs the PNG any more.
@@ -179,13 +182,14 @@ Future<FittedPng?> composeAnnotated(
   ui.Image base,
   List<Annotation> annotations, {
   double from = 1,
+  bool mayBeJpeg = true,
   bool Function()? stop,
 }) async {
   for (var scale = from; scale >= 0.3; scale *= 0.75) {
     if (stop?.call() ?? false) return null;
     final bytes = scale == 1 && annotations.isEmpty
-        ? await encodePng(base)
-        : await _encodeDrawn(base, annotations, scale);
+        ? await _encode(base, mayBeJpeg)
+        : await _encodeDrawn(base, annotations, scale, mayBeJpeg);
     if (bytes != null && bytes.length <= maxPngBytes) {
       return (bytes: bytes, scale: scale);
     }
@@ -193,10 +197,17 @@ Future<FittedPng?> composeAnnotated(
   return null;
 }
 
+Future<Uint8List?> _encode(ui.Image image, bool mayBeJpeg) async {
+  final png = await encodePng(image);
+  if (png == null || !mayBeJpeg) return png;
+  return await jpegInsteadOf(image, png.length) ?? png;
+}
+
 Future<Uint8List?> _encodeDrawn(
   ui.Image base,
   List<Annotation> annotations,
   double scale,
+  bool mayBeJpeg,
 ) async {
   final width = (base.width * scale).round().clamp(1, base.width);
   final height = (base.height * scale).round().clamp(1, base.height);
@@ -218,7 +229,7 @@ Future<Uint8List?> _encodeDrawn(
     picture.dispose();
   }
   try {
-    return await encodePng(image);
+    return await _encode(image, mayBeJpeg);
   } finally {
     image.dispose();
   }

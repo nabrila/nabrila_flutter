@@ -1,3 +1,18 @@
+## 0.8.5
+
+- The link can be copied and shared while the report is still being sent, instead of only
+  at the end. It shows once the report is saved in the phone and its upload has been
+  moving for a second. With no internet, with the month used up or when the phone could
+  not save the report, nothing changes. If the link ends up being another one, or will
+  open later, the screen says so.
+- When the report screen went away in the middle of an upload, the saved copy could start to
+  go out at the same time. Now the report is sent once.
+- **Lighter reports from screens with photos.** The screenshot of a screen with photos now
+  travels as a JPEG when that is clearly lighter, so those reports weigh about half or less.
+  Screens of text or flat colors are the same PNG as before. The JPEG carries no metadata,
+  and masks and drawings are in it as always. The Nabrila MCP server shows it from version
+  0.3.3 on.
+
 ## 0.8.4
 
 - **Privacy fix.** Three things that could reach a report are now hidden:

@@ -8,7 +8,8 @@ import 'flow_tokens.g.dart';
 import 'l10n.dart';
 import 'my_reports.dart';
 
-/// The screen after a report goes out: a check that draws itself, the light
+/// The screen after a report goes out, or while it still does ([arrived]
+/// false: a spinner where the check goes, D57): a check that draws itself, the light
 /// of the firefly turning on beside it, and one action. The link is copied
 /// as the screen opens, so there is nothing to tap to get it; Share hands
 /// it to another app. The link itself is never shown (CL-26).
@@ -19,11 +20,19 @@ class DoneStep extends StatefulWidget {
     required this.strings,
     required this.onClose,
     this.onTaken,
+    this.arrived = true,
+    this.changed = false,
     this.held = false,
     this.keyCustodyFailed = false,
   });
 
   final String link;
+
+  /// The server has the report; before that, it is still being sent.
+  final bool arrived;
+
+  /// [link] replaces the one shown while the report was being sent.
+  final bool changed;
   final bool held;
   final NabrilaStrings strings;
   final VoidCallback onClose;
@@ -61,7 +70,21 @@ class _DoneStepState extends State<DoneStep>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_started) return;
+    _playIntro();
+  }
+
+  @override
+  void didUpdateWidget(DoneStep old) {
+    super.didUpdateWidget(old);
+    _playIntro();
+    if (widget.link != old.link) {
+      _copied = null;
+      _copy();
+    }
+  }
+
+  void _playIntro() {
+    if (_started || !widget.arrived) return;
     _started = true;
     if (MediaQuery.disableAnimationsOf(context)) {
       _intro.value = 1;
@@ -77,12 +100,15 @@ class _DoneStepState extends State<DoneStep>
   }
 
   Future<void> _copy() async {
+    final link = widget.link;
     var copied = true;
     try {
-      await copySecret(widget.link);
+      await copySecret(link);
     } on Object {
       copied = false;
     }
+    // Another link came meanwhile: its own copy says how it went.
+    if (mounted && link != widget.link) return;
     if (copied) widget.onTaken?.call();
     if (mounted) setState(() => _copied = copied);
   }
@@ -119,13 +145,24 @@ class _DoneStepState extends State<DoneStep>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Spacer(),
-                    Center(child: _DoneMark(progress: _intro)),
+                    Center(
+                      child: widget.arrived
+                          ? _DoneMark(progress: _intro)
+                          : const SizedBox.square(
+                              dimension: FlowTokens.sizeDoneMark,
+                              child: Center(child: CircularProgressIndicator()),
+                            ),
+                    ),
                     const SizedBox(height: 32),
                     Semantics(
                       header: true,
                       liveRegion: true,
                       child: Text(
-                        widget.held ? s.linkHeld : s.linkReady,
+                        !widget.arrived
+                            ? s.sending
+                            : widget.held
+                            ? s.linkHeld
+                            : s.linkReady,
                         textAlign: TextAlign.center,
                         style: text.headlineSmall?.copyWith(
                           color: FlowTokens.text,
@@ -135,6 +172,16 @@ class _DoneStepState extends State<DoneStep>
                     ),
                     const SizedBox(height: 10),
                     _copyLine(text),
+                    if (!widget.arrived || widget.changed) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.arrived ? s.linkChanged : s.linkSending,
+                        textAlign: TextAlign.center,
+                        style: text.bodyLarge?.copyWith(
+                          color: FlowTokens.textSoft,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 6),
                     Text(
                       s.linkWarning,

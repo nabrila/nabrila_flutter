@@ -17,6 +17,10 @@ mixin NabrilaStringGetters {
   String get linkHeld => string('linkHeld');
   String get linkReady => string('linkReady');
   String get linkCopiedAuto => string('linkCopiedAuto');
+  String get linkSending => string('linkSending');
+  String get linkOpensLater => string('linkOpensLater');
+  String get linkWontOpen => string('linkWontOpen');
+  String get linkChanged => string('linkChanged');
   String get linkWarning => string('linkWarning');
   String get copy => string('copy');
   String get copied => string('copied');
@@ -136,6 +140,10 @@ const Map<String, String> nabrilaStringsEn = {
   'linkHeld': 'Sent. Your team must approve the report before the link opens.',
   'linkReady': 'Report ready',
   'linkCopiedAuto': 'The link is on your clipboard.',
+  'linkSending': 'You can share it and close this screen now: the report is still being sent.',
+  'linkOpensLater': 'The report will go out on its own from this phone, and the link you already have will open then.',
+  'linkWontOpen': 'The link you already have will not work.',
+  'linkChanged': 'The link changed: share this one, not the one before.',
   'linkWarning': 'Anyone with this full link can open the report. Share it only where you trust.',
   'copy': 'Copy link',
   'copied': 'Link copied',
@@ -254,6 +262,10 @@ const Map<String, String> nabrilaStringsEs = {
       'Enviado. El enlace se abrirá cuando tu equipo apruebe el reporte.',
   'linkReady': 'Reporte listo',
   'linkCopiedAuto': 'El enlace ya está en tu portapapeles.',
+  'linkSending': 'Ya puedes compartirlo y cerrar esta pantalla: el reporte sigue enviándose.',
+  'linkOpensLater': 'El reporte se enviará solo desde este teléfono y el enlace que ya tienes se abrirá entonces.',
+  'linkWontOpen': 'El enlace que ya tienes no va a funcionar.',
+  'linkChanged': 'El enlace cambió: comparte este, no el anterior.',
   'linkWarning': 'Quien tenga este enlace completo puede abrir el reporte. Compártelo solo donde confíes.',
   'copy': 'Copiar enlace',
   'copied': 'Enlace copiado',
@@ -369,6 +381,10 @@ const Map<String, String> nabrilaStringsPt = {
   'linkHeld': 'Enviado. O link abrirá quando sua equipe aprovar o relatório.',
   'linkReady': 'Relatório pronto',
   'linkCopiedAuto': 'O link já está na sua área de transferência.',
+  'linkSending': 'Você já pode compartilhar e fechar esta tela: o relatório continua sendo enviado.',
+  'linkOpensLater': 'O relatório será enviado sozinho deste celular e o link que você já tem vai abrir quando ele chegar.',
+  'linkWontOpen': 'O link que você já tem não vai funcionar.',
+  'linkChanged': 'O link mudou: compartilhe este, não o anterior.',
   'linkWarning': 'Quem tiver este link completo pode abrir o relatório. Compartilhe só onde você confia.',
   'copy': 'Copiar link',
   'copied': 'Link copiado',

@@ -83,6 +83,7 @@ class _Maker {
     ui.Image base,
     List<Annotation> annotations, {
     double from = 1,
+    bool mayBeJpeg = true,
     bool Function()? stop,
   }) async {
     asked.add((drawn: annotations, from: from));

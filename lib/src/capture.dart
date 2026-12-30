@@ -12,13 +12,15 @@ import 'masking/mask_shape.dart';
 import 'masking/mask_touches.dart';
 import 'native_views.dart';
 import 'replay/replay_masks.dart';
+import 'screenshot_jpeg.dart';
 
-/// Longest side of the exported PNG, in pixels.
+/// Longest side of the exported picture, in pixels.
 const int maxImageSide = 1440;
 
 /// A frozen frame of the app, already masked, and the PNG a report sends of
-/// it. The flow only needs the picture, so it opens right away and the PNG is
-/// made meanwhile (see [prepare]).
+/// it, or the JPEG that goes instead (see [composeAnnotated]). The flow only
+/// needs the picture, so it opens right away and the rest is made meanwhile
+/// (see [prepare]).
 class ScreenCapture {
   ScreenCapture({
     required this.image,
@@ -32,6 +34,7 @@ class ScreenCapture {
     ui.Image base,
     List<Annotation> annotations, {
     double from,
+    bool mayBeJpeg,
     bool Function()? stop,
   })
   _compose;
@@ -48,11 +51,11 @@ class ScreenCapture {
     if (!_disposed) await (_bare ??= _encode(image, after: after));
   }
 
-  /// What the PNG with nothing drawn on it weighs, once [prepare] made it;
-  /// null when it could not.
+  /// What the picture to send weighs with nothing drawn on it, PNG or JPEG,
+  /// once [prepare] made it; null when it could not.
   Future<int?> get bareBytes async => (await _bare)?.bytes.length;
 
-  /// The PNG to send, with [annotations] on it, waiting for the one being
+  /// The picture to send, with [annotations] on it, waiting for the one being
   /// made. Null when the phone cannot make it, not even on a second try: the
   /// report goes without a picture. It never leaves out the [annotations]; it
   /// throws [AnnotationsLostException].
@@ -69,7 +72,14 @@ class ScreenCapture {
       try {
         // At the size the bare one was sent at: going down to it again from
         // the full picture would encode a big photo screen several times.
-        drawn = await _compose(held, annotations, from: bare?.scale ?? 1);
+        // One that went as a PNG with nothing on it is of text or flat colors:
+        // whoever pressed send does not wait for a JPEG that would lose again.
+        drawn = await _compose(
+          held,
+          annotations,
+          from: bare?.scale ?? 1,
+          mayBeJpeg: bare == null || isJpeg(bare.bytes),
+        );
       } on Object {
         throw AnnotationsLostException();
       }

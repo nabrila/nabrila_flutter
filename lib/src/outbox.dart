@@ -88,6 +88,7 @@ class ReportOutbox with SerialStore implements PendingStore {
       ..sentId = latest.sentId
       ..expiresAt = latest.expiresAt
       ..shown = latest.shown
+      ..earlyId = latest.earlyId
       ..held = latest.held
       ..keyStoredOnServer = keyStoredOnServer ?? latest.keyStoredOnServer
       ..keyPending = latest.keyPending

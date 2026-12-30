@@ -2,8 +2,9 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// Compresses each replay frame to JPEG while the app runs. The SDKs have no
-/// JPEG encoder of their own, and PNG frames are about ten times heavier.
+/// Compresses to JPEG each replay frame while the app runs, and the screenshots
+/// of photos (`ScreenshotJpeg`). The SDKs have no JPEG encoder of their own, and
+/// PNG frames are about ten times heavier.
 enum JpegEncoder {
   private static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
@@ -27,6 +28,10 @@ enum JpegEncoder {
     else {
       throw NativeError(code: "jpeg_input")
     }
+    return try encode(image, quality: quality)
+  }
+
+  static func encode(_ image: CGImage, quality: Int) throws -> Data {
     let out = NSMutableData()
     // "public.jpeg" is the type UTType.jpeg names, spelled out: UTType only
     // exists from iOS 14 and the SDKs promise iOS 13.

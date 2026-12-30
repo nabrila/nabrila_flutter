@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 
 import 'background.dart';
+import 'early_link.dart';
 import 'envelope.dart';
 import 'jitter.dart';
 import 'native_channel.dart';
@@ -32,6 +33,8 @@ class ReportDelivery {
     DateTime Function()? clock,
     Future<void> Function(Duration)? sleep,
     OnReportSent? onSent,
+    this.linkAtSend,
+    this._startTimer = Timer.new,
     this.keepKeyOnDevice = false,
     Random? random,
   }) : _random = random ?? Random(),
@@ -55,6 +58,17 @@ class ReportDelivery {
 
   /// The key never leaves the phone, even if the plan keeps keys.
   final bool keepKeyOnDevice;
+
+  /// Whether the server lets a link be shown before its report arrives
+  /// ([RemoteConfig.linkAtSend]). Null means no.
+  final Future<bool> Function()? linkAtSend;
+  final StartTimer _startTimer;
+
+  /// Reports being sent while the tester watches, and those of them whose
+  /// flow closed meanwhile: they go to the drain only when the upload ends,
+  /// or the same report would go up twice.
+  final Set<String> _sending = {};
+  final Set<String> _released = {};
   final Future<Directory?> Function() _storageDir;
   final DateTime Function() _clock;
   final Future<void> Function(Duration) _sleep;
@@ -106,10 +120,16 @@ class ReportDelivery {
   /// and its saved copy, so a retry never makes a second, different report.
   /// An envelope over the cap answers `tooLarge`; any other error from [seal]
   /// (the drawings lost, say) reaches the caller.
+  ///
+  /// [onEarlyLink] gets the link before the report arrives (D57), at most once
+  /// per call: only when the server allows it ([linkAtSend]), the report is on
+  /// disk, no plan holds this phone's reports, and the upload is really on its
+  /// way ([UploadGoing]). Otherwise the link comes with the outcome, as always.
   Future<DeliveryOutcome> send(
     ReportShipment shipment,
-    Future<SealedReport> Function() seal,
-  ) async {
+    Future<SealedReport> Function() seal, {
+    void Function(EarlyLink early)? onEarlyLink,
+  }) async {
     final SealedReport sealed;
     try {
       sealed = shipment.sealed ??= await seal();
@@ -119,12 +139,85 @@ class ReportDelivery {
     // On disk before the first byte goes out: a cut, a timeout or the app
     // being closed never loses the report.
     shipment.pending ??= await keep(sealed);
-    final outcome = await deliver(sealed, shipment.pending);
+    final going = onEarlyLink == null || shipment.closed
+        ? null
+        : _earlyLink(shipment, onEarlyLink);
+    final DeliveryOutcome outcome;
+    try {
+      outcome = await deliver(sealed, shipment.pending, going: going);
+    } finally {
+      going?.stop();
+    }
     if (!outcome.saved) {
       release(shipment.pending);
       shipment.pending = null;
+    } else if (shipment.closed) {
+      release(shipment.pending);
     }
     return outcome;
+  }
+
+  /// Gets the early link of [shipment] ready beside its upload, which does not
+  /// wait for it. Null when there is nothing to show before the answer.
+  UploadGoing? _earlyLink(
+    ReportShipment shipment,
+    void Function(EarlyLink early) show,
+  ) {
+    final allowed = linkAtSend;
+    final pending = shipment.pending;
+    if (allowed == null || pending == null || _drain.plan.active) return null;
+    final epoch = _drain.epoch;
+    final ready = () async {
+      try {
+        return shipment.early ??
+            (await allowed()
+                ? await EarlyLink.of(
+                    shipment.sealed!,
+                    endpoint: pending.endpoint,
+                    sealedAt: pending.createdAt,
+                  )
+                : null);
+      } on Object {
+        return null;
+      }
+    }();
+    bool gone() =>
+        shipment.closed ||
+        epoch != _drain.epoch ||
+        !_sending.contains(pending.name);
+    return UploadGoing(() async {
+      final early = await ready;
+      if (early == null || gone() || _drain.plan.active) return;
+      try {
+        // On disk first: after a restart nobody is told of a link they have.
+        await pending.keepEarlyId(early.id);
+      } on Object {
+        pending.earlyId = null;
+        return;
+      }
+      if (gone()) {
+        // Closed in between: they never saw it.
+        if (shipment.early == null) {
+          await quietly(() => pending.keepEarlyId(null));
+        }
+        return;
+      }
+      shipment.early = early;
+      show(early);
+    }, startTimer: _startTimer);
+  }
+
+  /// The capture flow closed. Its report, if still waiting, now belongs to the
+  /// drain, once the upload that is running ends. With [linkTaken] false the
+  /// tester left without the early link: they are told when the report is out.
+  void close(ReportShipment shipment, {required bool linkTaken}) {
+    shipment.closed = true;
+    final pending = shipment.pending;
+    if (pending == null) return;
+    if (!linkTaken && pending.earlyId != null) {
+      unawaited(quietly(() => pending.keepEarlyId(null)));
+    }
+    release(pending);
   }
 
   /// Writes [sealed] to disk before it is sent. Null when the disk refuses
@@ -155,12 +248,23 @@ class ReportDelivery {
   /// deletes it.
   Future<DeliveryOutcome> deliver(
     SealedReport sealed,
-    PendingReport? pending,
-  ) => runInBackground(() => _deliver(sealed, pending));
+    PendingReport? pending, {
+    UploadGoing? going,
+  }) => runInBackground(() async {
+    if (pending == null) return _deliver(sealed, pending, going);
+    _sending.add(pending.name);
+    try {
+      return await _deliver(sealed, pending, going);
+    } finally {
+      _sending.remove(pending.name);
+      if (_released.remove(pending.name)) _drain.release(pending);
+    }
+  });
 
   Future<DeliveryOutcome> _deliver(
     SealedReport sealed,
     PendingReport? pending,
+    UploadGoing? going,
   ) async {
     if (pending != null && _drain.discardedClaimed.remove(pending.name)) {
       await quietly(pending.remove);
@@ -172,6 +276,7 @@ class ReportDelivery {
         sealed,
         pending?.appKey ?? appKey,
         pending?.endpoint ?? endpoint,
+        going,
       );
       if (epoch != _drain.epoch) {
         if (pending != null) _drain.discardedClaimed.remove(pending.name);
@@ -184,7 +289,8 @@ class ReportDelivery {
         pending?.endpoint ?? endpoint,
         pending?.appKey ?? appKey,
       );
-      // The tester sees the link now; only a key still to store keeps it.
+      // The tester sees the link now; only a key still to store keeps it. One
+      // who closed the flow meanwhile sees it only if they already have it.
       await quietly(
         () async => pending?.markSent(
           id: result.id,
@@ -193,7 +299,9 @@ class ReportDelivery {
           keyStoredOnServer: result.keyStoredOnServer,
           keyPending: result.keyCustodyFailed,
           keyToken: result.keyToken,
-          shown: true,
+          shown:
+              !_released.contains(pending.name) ||
+              pending.alreadyHas(result.id, held: result.held),
         ),
       );
       if (pending != null) await quietly(() => _drain.wakeHeld(pending));
@@ -219,8 +327,14 @@ class ReportDelivery {
   }
 
   /// The capture flow closed: its report, if still waiting, now belongs to
-  /// the drain.
-  void release(PendingReport? pending) => _drain.release(pending);
+  /// the drain. One that is being sent goes to it when the upload ends.
+  void release(PendingReport? pending) {
+    if (pending != null && _sending.contains(pending.name)) {
+      _released.add(pending.name);
+    } else {
+      _drain.release(pending);
+    }
+  }
 
   /// The tester saw (copied, shared or closed) the link of [result].
   Future<void> seen(UploadResult result, {bool dismiss = false}) =>
@@ -230,6 +344,7 @@ class ReportDelivery {
     SealedReport sealed,
     String appKey,
     String endpoint,
+    UploadGoing? going,
   ) async {
     for (var attempt = 0; ; attempt++) {
       final started = _clock();
@@ -241,8 +356,10 @@ class ReportDelivery {
           sealed: sealed,
           keepKeyOnDevice: keepKeyOnDevice,
           clock: _clock,
+          onTook: going?.took,
         );
       } on UploadException catch (e) {
+        going?.restart();
         final fast = _clock().difference(started) < const Duration(seconds: 10);
         final again =
             e.retryable &&

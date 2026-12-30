@@ -62,12 +62,17 @@ Widget _screen({
   Locale locale = const Locale('en'),
   VoidCallback? onClose,
   bool keyCustodyFailed = false,
+  bool arrived = true,
+  bool changed = false,
+  String link = _link,
 }) => MaterialApp(
   theme: flowTheme(),
   home: Scaffold(
     body: SafeArea(
       child: DoneStep(
-        link: _link,
+        link: link,
+        arrived: arrived,
+        changed: changed,
         strings: NabrilaStrings.forLocale(locale),
         onClose: onClose ?? () {},
         keyCustodyFailed: keyCustodyFailed,
@@ -111,6 +116,39 @@ void main() {
     expect(_saysCopied(tester), isTrue);
   });
 
+  testWidgets('while it is being sent the link is there and the check waits', (
+    tester,
+  ) async {
+    final platform = _Platform()..install(tester);
+    await tester.pumpWidget(_screen(arrived: false));
+    await tester.pump(const Duration(seconds: 2));
+    expect(platform.copies, [_link]);
+    expect(find.text('Sending…'), findsOneWidget);
+    expect(find.textContaining('still being sent'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(platform.haptics, isEmpty);
+
+    await tester.pumpWidget(_screen());
+    await tester.pumpAndSettle();
+    expect(find.text('Report ready'), findsOneWidget);
+    expect(find.textContaining('still being sent'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(platform.haptics, hasLength(1));
+    // The same link: it is not copied over what they copied since.
+    expect(platform.copies, [_link]);
+  });
+
+  testWidgets('another link is copied again, and says so', (tester) async {
+    final platform = _Platform()..install(tester);
+    await tester.pumpWidget(_screen(arrived: false));
+    await tester.pump(const Duration(seconds: 1));
+    const other = 'https://nabrila.com/r/rep2#k=SarKsecretKeyValue';
+    await tester.pumpWidget(_screen(link: other, changed: true));
+    await tester.pumpAndSettle();
+    expect(platform.copies, [_link, other]);
+    expect(find.textContaining('The link changed'), findsOneWidget);
+  });
+
   testWidgets('with animations off the mark is drawn at once', (tester) async {
     _Platform().install(tester);
     await tester.pumpWidget(
@@ -151,6 +189,27 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.byType(FilledButton), findsOneWidget);
+    });
+
+    testWidgets('and while it is being sent, in $locale', (tester) async {
+      _Platform().install(tester);
+      tester.view
+        ..physicalSize = const Size(320, 568)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final (arrived, changed) in [(false, false), (true, true)]) {
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 568),
+              textScaler: TextScaler.linear(2),
+            ),
+            child: _screen(locale: locale, arrived: arrived, changed: changed),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 2));
+        expect(tester.takeException(), isNull);
+      }
     });
   }
 }

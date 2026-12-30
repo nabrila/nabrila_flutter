@@ -71,6 +71,7 @@ const int _maxReplyBytes = 64 * 1024;
 /// With [keepKeyOnDevice] the key is never sent, whatever the server says.
 /// The key also stays when the server asks for it without a `keyToken`.
 /// [saved] says that the report waited in the outbox ([_savedHeader]).
+/// [onTook] hears each piece of the report the open connection takes.
 Future<UploadResult> uploadReport({
   required http.Client client,
   required String endpoint,
@@ -80,6 +81,7 @@ Future<UploadResult> uploadReport({
   bool saved = false,
   Duration idle = idleTimeout,
   DateTime Function()? clock,
+  void Function({required bool last})? onTook,
 }) async {
   final response = await _send(
     client,
@@ -89,6 +91,7 @@ Future<UploadResult> uploadReport({
     sealed.envelope,
     idle: idle,
     headers: saved ? _savedHeader : const {},
+    onTook: onTook,
   );
   if (response.statusCode != 201 && response.statusCode != 200) {
     throw _failure(response, (clock ?? DateTime.now)());
@@ -238,6 +241,7 @@ Future<http.Response> _send(
   Duration idle = idleTimeout,
   Map<String, String> headers = const {},
   String contentType = 'application/octet-stream',
+  void Function({required bool last})? onTook,
 }) async {
   final abort = Completer<void>();
   void cut() {
@@ -271,7 +275,11 @@ Future<http.Response> _send(
   try {
     unawaited(
       request.sink
-          .addStream(_chunks(body, moved))
+          .addStream(
+            _chunks(body, moved, (last) {
+              if (!finished) onTook?.call(last: last);
+            }),
+          )
           .whenComplete(request.sink.close)
           .catchError((Object _) {}),
     );
@@ -322,12 +330,18 @@ Future<http.Response> _send(
 }
 
 /// [body] in 16 KB pieces, handed out as the connection takes them; each
-/// one counts as progress.
-Stream<List<int>> _chunks(List<int> body, void Function() moved) async* {
+/// one counts as progress. [took] is told after each one was taken, which
+/// waits for the connection to be open.
+Stream<List<int>> _chunks(
+  List<int> body,
+  void Function() moved,
+  void Function(bool last) took,
+) async* {
   const size = 16 * 1024;
   for (var start = 0; start < body.length; start += size) {
     moved();
     yield body.sublist(start, math.min(start + size, body.length));
+    took(start + size >= body.length);
   }
   moved();
 }

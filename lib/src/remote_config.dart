@@ -63,6 +63,34 @@ class RemoteConfig {
     }
   }
 
+  /// Whether a report's link may be shown while it is still being sent
+  /// (`linkAtSend`, D57). Only an explicit yes, for this app key and less than
+  /// a day old, counts: with anything else the link comes with the answer, as
+  /// always. It reads the file only. Never throws.
+  Future<bool> linkAtSend() async {
+    try {
+      final file = await _file();
+      final kept = file == null ? null : await _read(file);
+      if (kept == null || kept['appKey'] != appKey) return false;
+      final fetchedAt = DateTime.tryParse('${kept['fetchedAt']}');
+      if (kept['linkAtSend'] != true || fetchedAt == null) return false;
+      final age = _clock().toUtc().difference(fetchedAt).abs();
+      final refresh = _refreshOf(kept);
+      return age < (refresh < _aDay ? refresh : _aDay);
+    } on Object {
+      return false;
+    }
+  }
+
+  static const Duration _aDay = Duration(days: 1);
+
+  static Duration _refreshOf(Map<String, Object?>? kept) {
+    final raw = kept?['refreshAfterSeconds'];
+    return Duration(
+      seconds: raw is num && raw.isFinite ? raw.clamp(0, 7 * 86400).toInt() : 0,
+    );
+  }
+
   /// Calls [disableReplay] when this phone's model is blocked: first from
   /// the answer kept on disk, then from a fresh one when it is a day old.
   /// Never throws.
@@ -81,12 +109,7 @@ class RemoteConfig {
       final wasBlocked = model.isNotEmpty && _blocked(kept, model);
       if (wasBlocked) disableReplay();
       final fetchedAt = DateTime.tryParse('${kept?['fetchedAt']}');
-      final rawRefresh = kept?['refreshAfterSeconds'];
-      final refresh = Duration(
-        seconds: rawRefresh is num && rawRefresh.isFinite
-            ? rawRefresh.clamp(0, 7 * 86400).toInt()
-            : 0,
-      );
+      final refresh = _refreshOf(kept);
       final now = _clock().toUtc();
       if (kept != null &&
           kept['appKey'] == appKey &&
@@ -137,6 +160,7 @@ class RemoteConfig {
       'blockedDevices': blocked is List
           ? blocked.whereType<String>().toList()
           : const <String>[],
+      'linkAtSend': json['linkAtSend'] == true,
       'refreshAfterSeconds': refresh is num
           ? refresh.clamp(300, 7 * 86400).toInt()
           : 86400,

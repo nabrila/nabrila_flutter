@@ -146,6 +146,21 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   /// The link of the report sent was copied or shared.
   bool _linkTaken = false;
 
+  /// The link is on screen while the report is still being sent (D57).
+  bool _early = false;
+
+  /// The early link and the one the server gave are not the same.
+  bool get _linkChanged {
+    final early = _shipment.early, result = _result;
+    return early != null && result != null && early.id != result.id;
+  }
+
+  /// The link on screen: the early one stays while it is the right one.
+  String get _link {
+    final early = _shipment.early;
+    return early != null && !_linkChanged ? early.link : _result!.link;
+  }
+
   NabrilaStrings get s => widget.strings;
 
   @override
@@ -158,7 +173,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   void dispose() {
     widget.back?.removeListener(_onBack);
     // A report still waiting goes out later on its own.
-    widget.runtime.delivery.release(_shipment.pending);
+    widget.runtime.delivery.close(_shipment, linkTaken: _linkTaken);
     _note.dispose();
     super.dispose();
   }
@@ -176,7 +191,8 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   }
 
   /// Back: from step 2 to the drawing, from the drawing out (asking first
-  /// when something would be lost). While sending it waits.
+  /// when something would be lost). While sending it waits, unless the link
+  /// is already there.
   void _onBack() {
     // A question or a list over the flow goes first.
     final navigator = Navigator.of(context);
@@ -192,7 +208,7 @@ class _CaptureFlowState extends State<_CaptureFlow> {
           _requestClose();
         }
       case _Phase.sending:
-        return;
+        if (_early) widget.onClose();
       case _Phase.done:
         _closeDone();
       case _Phase.failed:
@@ -274,10 +290,19 @@ class _CaptureFlowState extends State<_CaptureFlow> {
     // A double tap reaches here twice before the button is gone; a second
     // seal would make a second, different report.
     if (_phase == _Phase.sending) return;
-    setState(() => _phase = _Phase.sending);
+    setState(() {
+      _phase = _Phase.sending;
+      _early = false;
+    });
     try {
       // Seals, saves, sends and lets go of the report, in that order.
-      final outcome = await widget.runtime.delivery.send(_shipment, _seal);
+      final outcome = await widget.runtime.delivery.send(
+        _shipment,
+        _seal,
+        onEarlyLink: (_) {
+          if (mounted) setState(() => _early = true);
+        },
+      );
       if (!mounted) return;
       final result = outcome.result;
       if (result == null) {
@@ -287,6 +312,8 @@ class _CaptureFlowState extends State<_CaptureFlow> {
       setState(() {
         _result = result;
         _phase = _Phase.done;
+        // The one they took does not open.
+        if (_linkChanged) _linkTaken = false;
       });
     } on AnnotationsLostException {
       if (!mounted) return;
@@ -350,7 +377,8 @@ class _CaptureFlowState extends State<_CaptureFlow> {
   /// Back to the editor after a failure that sending again cannot fix:
   /// the next send seals a new report.
   void _editAgain() => setState(() {
-    _shipment.sealed = null;
+    _shipment.unseal();
+    _linkTaken = false;
     _failure = null;
     _drawingLost = false;
     _phase = _Phase.editing;
@@ -366,25 +394,31 @@ class _CaptureFlowState extends State<_CaptureFlow> {
       child: Scaffold(
         body: switch (_phase) {
           _Phase.editing => _step == 0 ? _markStep() : _describeStep(),
-          _Phase.sending => SafeArea(
+          _Phase.sending when !_early => SafeArea(
             child: _message(
               child: const CircularProgressIndicator(),
               text: s.sending,
             ),
           ),
-          _Phase.done => SafeArea(
-            child: DoneStep(
-              link: _result!.link,
-              held: _result!.held,
-              keyCustodyFailed: _result!.keyCustodyFailed,
-              strings: s,
-              onTaken: () => _linkTaken = true,
-              onClose: _closeDone,
-            ),
-          ),
+          // One screen, which changes when the report arrives.
+          _Phase.sending || _Phase.done => SafeArea(child: _doneStep()),
           _Phase.failed => SafeArea(child: _failedView()),
         },
       ),
+    );
+  }
+
+  Widget _doneStep() {
+    final result = _result;
+    return DoneStep(
+      link: _link,
+      arrived: result != null,
+      changed: _linkChanged,
+      held: result?.held ?? false,
+      keyCustodyFailed: result?.keyCustodyFailed ?? false,
+      strings: s,
+      onTaken: () => _linkTaken = true,
+      onClose: result == null ? widget.onClose : _closeDone,
     );
   }
 
@@ -452,6 +486,8 @@ class _CaptureFlowState extends State<_CaptureFlow> {
         !heldByPlan &&
         failure != UploadFailure.suspended &&
         failure != UploadFailure.invalidKey;
+    // They took the link while the report was being sent.
+    final hasLink = _shipment.early != null && _linkTaken;
     // Scrolls: at 200 % text on a small phone the message and its buttons
     // are taller than the screen.
     return Center(
@@ -464,10 +500,14 @@ class _CaptureFlowState extends State<_CaptureFlow> {
               _drawingLost ? s.errDrawing : _failureText(failure),
               textAlign: TextAlign.center,
             ),
-            if (_saved && !heldByPlan) ...[
+            if (hasLink || (_saved && !heldByPlan)) ...[
               const SizedBox(height: 12),
               Text(
-                s.savedForLater,
+                !hasLink
+                    ? s.savedForLater
+                    : _saved
+                    ? s.linkOpensLater
+                    : s.linkWontOpen,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall,
               ),

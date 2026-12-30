@@ -189,7 +189,7 @@ void main() {
       final capture = ScreenCapture(
         image: base.clone(),
         logicalSize: const Size(10, 10),
-        compose: (_, annotations, {from = 1, stop}) async =>
+        compose: (_, annotations, {from = 1, mayBeJpeg = true, stop}) async =>
             annotations.isEmpty ? (bytes: png, scale: 1.0) : await broken(),
       );
       expect(await capture.toSend(const []), same(png));

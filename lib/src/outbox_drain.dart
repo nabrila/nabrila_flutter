@@ -294,10 +294,10 @@ class OutboxDrain {
         keyStoredOnServer: result.keyStoredOnServer,
         keyPending: result.keyCustodyFailed,
         keyToken: result.keyToken,
-        shown: false,
+        shown: pending.alreadyHas(result.id, held: result.held),
       );
       if (_closed || before != epoch) return true;
-      _announce(pending);
+      if (!pending.shown) _announce(pending);
       if (_network.reachedInPass(pending.endpoint)) _drainAgain = true;
       await wakeHeld(pending);
     } on UploadException catch (e) {
@@ -335,6 +335,7 @@ class OutboxDrain {
         held: pending.held,
         keyStoredOnServer: pending.keyStoredOnServer,
         keyCustodyFailed: pending.keyPending,
+        linkChanged: pending.earlyId != null && pending.earlyId != id,
       ),
     ];
   }

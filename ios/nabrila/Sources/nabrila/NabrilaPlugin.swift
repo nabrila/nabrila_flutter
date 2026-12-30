@@ -49,6 +49,17 @@ public class NabrilaPlugin: NSObject, FlutterPlugin, NabrilaNativeApi {
     }
   }
 
+  func screenshotJpegMayPay(pngBytes: Int64) throws -> Bool {
+    ScreenshotJpeg.mayPay(pngBytes: Int(pngBytes))
+  }
+
+  func screenshotJpeg(rgba: FlutterStandardTypedData, width: Int64, height: Int64, pngBytes: Int64) async throws
+    -> FlutterStandardTypedData?
+  {
+    ScreenshotJpeg.insteadOf(pngBytes: Int(pngBytes), rgba: rgba.data, width: Int(width), height: Int(height))
+      .map { FlutterStandardTypedData(bytes: $0) }
+  }
+
   func seal(
     plain: FlutterStandardTypedData, key: FlutterStandardTypedData, iv: FlutterStandardTypedData,
     flags: Int64

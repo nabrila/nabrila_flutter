@@ -15,6 +15,7 @@ import 'package:nabrila/src/replay/replay_recorder.dart';
 import 'package:nabrila/src/runtime.dart';
 
 import 'support/delete_dir.dart';
+import 'support/fake_jpeg.dart';
 import 'support/open_envelope.dart';
 import 'support/pump_until.dart';
 import 'support/replay_rig.dart';
@@ -162,6 +163,20 @@ void main() {
     tester,
   ) async {
     await openFlow(tester, plain: true);
+    await next(tester);
+    await settle(tester);
+    await send(tester);
+    expect(await received(tester), 8);
+    expect(encoder.asked, [8]);
+  });
+
+  testWidgets('a heavy screen that goes as a JPEG leaves room for the whole '
+      'video', (tester) async {
+    fakeScreenshotJpeg(
+      tester.binding.defaultBinaryMessenger,
+      (_) async => [fakeJpeg(80000)],
+    );
+    await openFlow(tester);
     await next(tester);
     await settle(tester);
     await send(tester);
