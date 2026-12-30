@@ -375,6 +375,42 @@
     {
       "in": "{\"log\":\"user 42\\neyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk\\nend\",\"n",
       "out": "{\"log\":\"user 42\\n[REDACTED]\\nend\",\"n"
+    },
+    {
+      "in": "{\"log\":\"token:\\n\\\"one two\\\" ok\",\"n\":",
+      "out": "{\"log\":\"token:[REDACTED] ok\",\"n\":"
+    },
+    {
+      "in": "{\"log\":\"token:\\n'one two' ok\",\"n\":",
+      "out": "{\"log\":\"token:[REDACTED] ok\",\"n\":"
+    },
+    {
+      "in": "{\"log\":\"token: \\r\\n\\t\\\"one two\\\" ok\",\"n\":",
+      "out": "{\"log\":\"token: [REDACTED] ok\",\"n\":"
+    },
+    {
+      "in": "{\"log\":\"pin:\\n[1, 2] ok\",\"n\":",
+      "out": "{\"log\":\"pin:[REDACTED] ok\",\"n\":"
+    },
+    {
+      "in": "{\"log\":\"token:\\n\\\"one two\",\"n\":",
+      "out": "{\"log\":\"token:[REDACTED]\",\"n\":"
+    },
+    {
+      "in": "{\"log\":\"token:\\nCookie: a=\\\"x\\\"; sid=abc\",\"n\":",
+      "out": "{\"log\":\"token:[REDACTED] [REDACTED]\",\"n\":"
+    },
+    {
+      "in": "{\"log\":\"token:\\nabc ok\",\"n\":",
+      "out": "{\"log\":\"token:[REDACTED] ok\",\"n\":"
+    },
+    {
+      "in": "{\"log\":\"Cookie: a=\\\"x\\\"; sid=abc\",\"n\":",
+      "out": "{\"log\":\"Cookie: [REDACTED]\",\"n\":"
+    },
+    {
+      "in": "{\"log\":\"signature: data:image/png;base64,iVBORw0KGgoAAAANSUhEUg\",\"n\":",
+      "out": "{\"log\":\"signature: [REDACTED]\",\"n\":"
     }
   ],
   "text": [
@@ -685,6 +721,98 @@
     {
       "in": "page\neyJpZCI6MTIzNDU2Nzg5MH0 of 3",
       "out": "page\neyJpZCI6MTIzNDU2Nzg5MH0 of 3"
+    },
+    {
+      "in": "signature: data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==",
+      "out": "signature: [REDACTED]"
+    },
+    {
+      "in": "signature=url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUg) ok",
+      "out": "signature=[REDACTED] ok"
+    },
+    {
+      "in": "signature: data:image/png;base64,iVBORw0KGgoAAAANSUhEUg\n/9j/4AAQSkZJRgABAQAASABIAAD==\nok",
+      "out": "signature: [REDACTED]\nok"
+    },
+    {
+      "in": "signature: data:text/plain,hello, ok",
+      "out": "signature: [REDACTED] ok"
+    },
+    {
+      "in": "signature: data:image/svg+xml;utf8,<svg id=\"a b\"/>\nok",
+      "out": "signature: [REDACTED]\nok"
+    },
+    {
+      "in": "signature: data%3Aimage%2Fpng%3Bbase64%2CiVBORw0KGgo",
+      "out": "signature: [REDACTED]"
+    },
+    {
+      "in": "signature: data:image/png;base64,iVBORw0KGgoAAAANSUhEUg data:image/png;base64,iVBORw0KGgoAAAANSUhEUg signature: data:image/png;base64,iVBORw0KGgoAAAANSUhEUg",
+      "out": "signature: [REDACTED] data:image/png;base64,[REDACTED] signature: [REDACTED]"
+    },
+    {
+      "in": "token: \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUg",
+      "out": "token: \"[REDACTED]\""
+    },
+    {
+      "in": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg signature: abc, ok",
+      "out": "data:image/png;base64,[REDACTED] signature: [REDACTED], ok"
+    },
+    {
+      "in": "signature: abc, ok",
+      "out": "signature: [REDACTED], ok"
+    },
+    {
+      "in": "Cookie: a=\"x\"; sid=abc",
+      "out": "Cookie: [REDACTED]"
+    },
+    {
+      "in": "Cookie: a=\"x y\"; b=\"z\"; sid=abc; theme=dark",
+      "out": "Cookie: [REDACTED]"
+    },
+    {
+      "in": "Set-Cookie: sid=\"abc def\"; Path=/, ok",
+      "out": "Set-Cookie: [REDACTED], ok"
+    },
+    {
+      "in": "Cookie: a='x'; sid=abc",
+      "out": "Cookie: [REDACTED]"
+    },
+    {
+      "in": "Cookie: a=\"x; sid=abc",
+      "out": "Cookie: [REDACTED]"
+    },
+    {
+      "in": "Cookie: a=1; b=\"x\"; sid=abc\nnote: ok",
+      "out": "Cookie: [REDACTED]\nnote: ok"
+    },
+    {
+      "in": "token:\nCookie: a=\"x\"; sid=abc",
+      "out": "token:\n[REDACTED] [REDACTED]"
+    },
+    {
+      "in": "{\"h\":\"Cookie: a=\\\"x\\\"; sid=abc\",\"b\":\"ok\"}",
+      "out": "{\"h\":\"Cookie: [REDACTED]\",\"b\":\"ok\"}"
+    },
+    {
+      "in": "{\"h\":\"Cookie: a=\",\"b\":\"ok\"}",
+      "out": "{\"h\":\"Cookie: [REDACTED]\",\"b\":\"ok\"}"
+    },
+    {
+      "in": "GET /x Cookie: a=\"x\" status=200 ok",
+      "out": "GET /x Cookie: [REDACTED] status=200 ok"
+    },
+    {
+      "in": "authorization: {a: 1} Cookie: a=\"x\"; sid=abc",
+      "out": "authorization: [REDACTED]"
+    },
+    {
+      "in": "Cookie: a=\"x\" ;sid=abc",
+      "out": "Cookie: [REDACTED]"
+    },
+    {
+      "in": "Cookie: a=1 ; sid=abc ok",
+      "out": "Cookie: [REDACTED] ok"
     }
   ],
   "name": [

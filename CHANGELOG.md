@@ -1,3 +1,13 @@
+## 0.8.4
+
+- **Privacy fix.** Three things that could reach a report are now hidden:
+  - the file of a `data:` URL right after a sensitive name in a log line, as in
+    `signature: data:image/png;base64,…`;
+  - the cookies after one with its value in quotes, as in `Cookie: a="x"; sid=…`, or with a
+    space before the `;`;
+  - in a body of more than 200,000 characters, the value in quotes or the list that comes
+    on the line after a sensitive name, as in `token:`.
+
 ## 0.8.3
 
 - Someone who sends a new report is no longer refused because the saved reports of the

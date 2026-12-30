@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'events.dart' show clip;
 import 'json_preview.dart' show redactedJson;
@@ -693,6 +694,69 @@ int _scanValueEnd(String text, int start, String name) {
   return end < 0 ? _scanBareEnd(text, open + 1) : end;
 }
 
+/// Where the cookies that begin at [start] end, when a value in quotes is one of
+/// them: `a="x"; sid=abc`. A quote that opens no value (`"Cookie: a=", "b": 1`)
+/// is of the text around them.
+int _scanCookiesEnd(String text, int start) {
+  final n = text.length;
+  var end = start;
+  while (true) {
+    final from = end;
+    end = _scanBareEnd(text, end);
+    var next = end;
+    while (next < n && text.codeUnitAt(next) == 0x20) {
+      next++;
+    }
+    if (next < n && text.codeUnitAt(next) == 0x3b /* ; */ ) end = next;
+    if (end >= n) return end;
+    final c = text.codeUnitAt(end);
+    if (c == 0x3b /* ; */ ) {
+      do {
+        end++;
+      } while (end < n && _isPairWs(text.codeUnitAt(end)));
+    } else if (_isQuote(c)) {
+      final depth = _depthOf(text, end, start);
+      final open = _openingOf(end, depth);
+      if (open > from && text.codeUnitAt(open - 1) != 0x3d /* = */ ) {
+        return max(from, open);
+      }
+      final close = _scanQuotedEnd(text, end, depth);
+      if (close > end &&
+          (close >= n ||
+              _isCutPoint(text.codeUnitAt(close)) ||
+              text.codeUnitAt(close) == 0x5c /* \ */ )) {
+        end = close;
+      } else if (end + 1 < n && !_isCutPoint(text.codeUnitAt(end + 1))) {
+        end++;
+      } else {
+        return max(from, open);
+      }
+    } else {
+      return end;
+    }
+  }
+}
+
+/// Where a value starts after the line breaks and tabs that JSON read as text
+/// writes as `\n`.
+int _skipEscapedWs(String text, int start) {
+  final n = text.length;
+  var at = start;
+  while (true) {
+    var next = at;
+    while (next < n && text.codeUnitAt(next) == 0x5c /* \ */ ) {
+      next++;
+    }
+    if (next > at && next < n && 'nrt'.contains(text[next])) {
+      at = next + 1;
+    } else if (at < n && _isPairWs(text.codeUnitAt(at))) {
+      at++;
+    } else {
+      return at;
+    }
+  }
+}
+
 int _scanLineEnd(String text, int start) {
   var end = start;
   while (end < text.length) {
@@ -703,12 +767,18 @@ int _scanLineEnd(String text, int start) {
   return end;
 }
 
-/// Adds what the [tails] hide to [ranges]. One that starts inside another still
-/// hides its line.
-void _addTails(String text, List<_Tail> tails, List<_Range> ranges) {
+/// Adds what the [tails] hide to [ranges], and the cookies after a value to
+/// [more]. One that starts inside another still hides its line.
+void _addTails(
+  String text,
+  List<_Tail> tails,
+  List<_Range> ranges,
+  List<_Range> more,
+) {
   final n = text.length;
   tails.sort((a, b) => a.at - b.at);
   var hidden = 0;
+  var cookies = 0;
   var lineStart = 0;
   var lineEnd = -1;
   for (final (:at, :name) in tails) {
@@ -724,6 +794,12 @@ void _addTails(String text, List<_Tail> tails, List<_Range> ranges) {
       if (valEnd > start) {
         ranges.add((start: start, end: valEnd, wrap: '', line: false));
         hidden = end = valEnd;
+        if (start >= cookies && _cookie.hasMatch(name)) {
+          cookies = _scanCookiesEnd(text, start);
+          if (cookies > valEnd) {
+            more.add((start: start, end: cookies, wrap: '', line: false));
+          }
+        }
       }
     }
     if (name.isNotEmpty && !_isAuthorization(name)) continue;
@@ -736,9 +812,32 @@ void _addTails(String text, List<_Tail> tails, List<_Range> ranges) {
   }
 }
 
+int _byStart(_Range a, _Range b) {
+  final order = a.start - b.start;
+  return order != 0 ? order : b.wrap.length - a.wrap.length;
+}
+
+/// Adds the file of each `data:` URL that [ranges] leave without its header:
+/// `signature: data:image/png` is a value that ends at the `;`, and what follows
+/// no longer looks like a file.
+void _addFiles(String text, List<_Range> ranges, List<_Range> more) {
+  var hidden = 0;
+  var i = 0;
+  for (final match in _dataUrl.allMatches(text)) {
+    final header = match.start + (match[1] ?? match[2])!.length;
+    while (i < ranges.length && ranges[i].start < header) {
+      hidden = max(hidden, ranges[i++].end);
+    }
+    if (hidden <= match.start) continue;
+    hidden = max(hidden, _scanBareEnd(text, match.end));
+    more.add((start: match.start, end: hidden, wrap: '', line: false));
+  }
+}
+
 /// [text] without its [ranges]: those that touch are one. A hidden line with a
-/// value that ends on a later one goes on to the end of that one.
-String _hideRanges(String text, List<_Range> ranges) {
+/// value that ends on a later one goes on to the end of that one. What is hidden
+/// in the end goes to [hidden].
+String _hideRanges(String text, List<_Range> ranges, [List<_Range>? hidden]) {
   final out = StringBuffer();
   var from = 0;
   var inLine = false;
@@ -751,51 +850,86 @@ String _hideRanges(String text, List<_Range> ranges) {
         ..write(wrap);
       from = end;
       inLine = line;
+      hidden?.add((start: start, end: end, wrap: wrap, line: false));
     } else {
       inLine = inLine || line;
-      if (end > from) from = inLine ? _scanLineEnd(text, end) : end;
+      if (end > from) {
+        from = inLine ? _scanLineEnd(text, end) : end;
+        if (hidden != null && hidden.isNotEmpty) {
+          final last = hidden.last;
+          hidden.last = (
+            start: last.start,
+            end: from,
+            wrap: last.wrap,
+            line: false,
+          );
+        }
+      }
     }
   }
   out.write(text.substring(from));
   return out.toString();
 }
 
-/// Linear O(N) redaction of the values in `name=value`, `name: value` and
+/// Linear O(N) search for the values in `name=value`, `name: value` and
 /// `"name": "value"`, anchored on `:` and `=`. What the value of any other name
-/// holds is read too: a URL, or JSON kept as text. Returns [text] untouched when
-/// nothing changes. With [truncated], a sensitive value whose closing quote was
-/// cut off is redacted to the end.
-String _redactPairs(String text, bool truncated) {
+/// holds is read too: a URL, or JSON kept as text. With [truncated], a sensitive
+/// value whose closing quote was cut off goes on to the end. What the steps after
+/// this one must not know of goes to [more]: see [_hideSteps].
+List<_Range> _findPairs(
+  String text,
+  bool truncated,
+  bool files,
+  List<_Range> more,
+) {
   final ranges = <_Range>[];
   final tails = <_Tail>[];
-  final listed = _scanPairs(text, truncated, false, ranges, tails);
-  if (ranges.isEmpty) return text;
+  final breaks = <_Tail>[];
+  final listed = _scanPairs(
+    text,
+    truncated,
+    false,
+    ranges,
+    tails,
+    more,
+    breaks,
+  );
   // After `authorization: {…}` the scan can go on from the `}` or from the next
   // line, and each finds pairs that the other reads as part of a value. What
   // either one finds is hidden.
-  if (listed) _scanPairs(text, truncated, true, ranges, tails);
+  if (listed) _scanPairs(text, truncated, true, ranges, tails, more, breaks);
   if (tails.isNotEmpty) {
-    _addTails(text, tails, ranges);
-    ranges.sort((a, b) {
-      final order = a.start - b.start;
-      return order != 0 ? order : b.wrap.length - a.wrap.length;
-    });
+    _addTails(text, tails, ranges, more);
+    ranges.sort(_byStart);
   }
-  return _hideRanges(text, ranges);
+  if (breaks.isNotEmpty) _addTails(text, breaks, more, more);
+  if (files && ranges.isNotEmpty) {
+    _addFiles(
+      text,
+      more.isEmpty ? ranges : ([...ranges, ...more]..sort(_byStart)),
+      more,
+    );
+  }
+  return ranges;
 }
 
-/// Finds the values that [_redactPairs] hides. True when one is the list or
-/// object of an authorization; with [byLine], such a value is its line.
+/// Finds the values of [_findPairs]. True when one is the list or
+/// object of an authorization; with [byLine], such a value is its line. What it
+/// finds after a value goes to [tails], the cookies after one in quotes to
+/// [more], and the values after an escaped line break to [breaks].
 bool _scanPairs(
   String text,
   bool truncated,
   bool byLine,
   List<_Range> ranges,
   List<_Tail> tails,
+  List<_Range> more,
+  List<_Tail> breaks,
 ) {
   final n = text.length;
   var cursor = 0;
   var anyListed = false;
+  var cookies = 0;
   var nextColon = text.indexOf(':', 0);
   var nextEq = text.indexOf('=', 0);
   while (cursor < n) {
@@ -882,6 +1016,16 @@ bool _scanPairs(
     }
     if (valEnd <= valStart + wrap.length) continue;
     ranges.add((start: valStart, end: valEnd, wrap: wrap, line: false));
+    if (wrap.isEmpty && valStart >= cookies && _cookie.hasMatch(name)) {
+      cookies = _scanCookiesEnd(text, valStart);
+      if (cookies > valEnd) {
+        more.add((start: valStart, end: cookies, wrap: '', line: false));
+      }
+    }
+    if (text.codeUnitAt(valStart) == 0x5c /* \ */ ) {
+      final at = _skipEscapedWs(text, valStart);
+      if (at > valStart) breaks.add((at: at, name: name));
+    }
     if (listed) {
       anyListed = true;
       tails.add((at: valEnd, name: ''));
@@ -899,6 +1043,89 @@ bool _scanPairs(
 /// of any `name=value` or `name: value` whose name is sensitive, and the file
 /// in a `data:` URL.
 String redactText(String text) => _redact(text, false);
+
+/// [text] with what [pattern] finds redacted, after the part of it that [kept]
+/// gives. With [steps], what was hidden is one more of them.
+String _hideMatches(
+  String text,
+  RegExp pattern,
+  List<List<_Range>>? steps, [
+  String Function(Match match)? kept,
+]) {
+  if (steps == null) {
+    return kept == null
+        ? text.replaceAll(pattern, redacted)
+        : text.replaceAllMapped(pattern, (m) => '${kept(m)}$redacted');
+  }
+  final ranges = <_Range>[
+    for (final m in pattern.allMatches(text))
+      (
+        start: m.start + (kept?.call(m).length ?? 0),
+        end: m.end,
+        wrap: '',
+        line: false,
+      ),
+  ];
+  steps.add(ranges);
+  final out = StringBuffer();
+  var from = 0;
+  for (final (:start, :end, wrap: _, line: _) in ranges) {
+    out
+      ..write(text.substring(from, start))
+      ..write(redacted);
+    from = end;
+  }
+  out.write(text.substring(from));
+  return out.toString();
+}
+
+/// Where [ranges] of the text that [step] left are in the text it was given.
+List<_Range> _beforeStep(List<_Range> ranges, List<_Range> step) {
+  // Two that touch the same redacted value overlap once back: starts and ends
+  // are followed apart.
+  int Function(int at) follow({required bool isEnd}) {
+    var i = 0;
+    var shift = 0;
+    return (at) {
+      for (; i < step.length; i++) {
+        final (:start, :end, :wrap, line: _) = step[i];
+        final from = start - shift;
+        final to = from + redacted.length + 2 * wrap.length;
+        if (at <= from) break;
+        if (at < to) return isEnd ? end : start;
+        shift = end - to;
+      }
+      return at + shift;
+    };
+  }
+
+  final startOf = follow(isEnd: false);
+  final endOf = follow(isEnd: true);
+  return [
+    for (final range in ranges)
+      (
+        start: startOf(range.start),
+        end: endOf(range.end),
+        wrap: '',
+        line: false,
+      ),
+  ];
+}
+
+/// [text] without what each of the [steps] hid, one after another, nor [more]. No
+/// step reads a text in which [more] is hidden, so none can miss what it finds
+/// without it.
+String _hideSteps(String text, List<List<_Range>> steps, List<_Range> more) {
+  final all = [...more];
+  for (var i = 0; i < steps.length; i++) {
+    var found = steps[i];
+    for (var j = i - 1; j >= 0; j--) {
+      found = _beforeStep(found, steps[j]);
+    }
+    all.addAll(found);
+  }
+  return _hideRanges(text, all..sort(_byStart));
+}
 
 /// [_authScheme], also when its first word went with the value of a name, as in
 /// `token=Bearer …`.
@@ -935,19 +1162,30 @@ String _redact(String text, bool truncated) {
   if (token) out = out.replaceAllMapped(_jwtOrRun, _redactJwt);
   // Redacting only takes marks away, so these hold to the end.
   final marks = _marksOf(out);
-  if (marks & _hasSeparator != 0) out = _redactPairs(out, truncated);
-  if (marks & _hasAt != 0) out = out.replaceAll(_email, redacted);
+  final source = out;
+  final more = <_Range>[];
+  List<List<_Range>>? steps;
+  if (marks & _hasSeparator != 0) {
+    final ranges = _findPairs(
+      out,
+      truncated,
+      marks & _mayHoldDataUrl != 0,
+      more,
+    );
+    if (more.isNotEmpty) steps = [[]];
+    if (ranges.isNotEmpty) out = _hideRanges(out, ranges, steps?.first);
+  }
+  if (marks & _hasAt != 0) out = _hideMatches(out, _email, steps);
   if (marks & _mayHoldDataUrl != 0) {
-    out = out.replaceAllMapped(_dataUrl, (m) => '${m[1] ?? m[2]}$redacted');
+    out = _hideMatches(out, _dataUrl, steps, (m) => m[1] ?? m[2]!);
   }
   // Last, as the pairs above are read differently after a value that is already
   // redacted.
   if (marks & _hasOddSpace != 0 && mayHoldLoneCredential(text)) {
-    out = out.replaceAllMapped(_loneCredential, (m) => '${m[1]} $redacted');
+    out = _hideMatches(out, _loneCredential, steps, (m) => '${m[1]} ');
   }
-  return token && out.contains(r'\')
-      ? out.replaceAll(_escapedJwt, redacted)
-      : out;
+  if (token && out.contains(r'\')) out = _hideMatches(out, _escapedJwt, steps);
+  return steps == null ? out : _hideSteps(source, steps, more);
 }
 
 /// Whether a `Content-Type` is text worth previewing (JSON, forms, XML,

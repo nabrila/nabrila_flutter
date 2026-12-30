@@ -397,7 +397,7 @@
   {
     "in": "token= data:image\\/png;base64,\\/mk0z, eyJmk1zaaaa.eyJmk2z.mk3z, =; DATA:image/png; base64, /9j/4AAQSkZJRgABAQ+ASABIAADmk4z\ndata:mk5z,mk6z  é, }  \u00a0 ",
     "hidden": ["mk1z", "mk2z", "mk3z"],
-    "out": "token= [REDACTED];base64,\\/mk0z, [REDACTED], =; DATA:image/png; base64,[REDACTED]\ndata:mk5z,mk6z  é, }  \u00a0 "
+    "out": "token= [REDACTED], [REDACTED], =; DATA:image/png; base64,[REDACTED]\ndata:mk5z,mk6z  é, }  \u00a0 "
   },
   {
     "in": "Authorization: Digest a=\"mk0z\", b=mk1z [ : password=mk2z '; ",
@@ -467,7 +467,7 @@
   {
     "in": "-eyJmk0zaa.mk1z.mk2z, data:image\\/png;base64,\\/mk3z&token=  data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ+ASABIAADmk4z ",
     "hidden": ["mk0z", "mk1z", "mk2z"],
-    "out": "-[REDACTED], data:image\\/png;base64,[REDACTED]&token=  [REDACTED];base64,/9j/4AAQSkZJRgABAQ+ASABIAADmk4z "
+    "out": "-[REDACTED], data:image\\/png;base64,[REDACTED]&token=  [REDACTED] "
   },
   {
     "in": "x: mk0z, cookie: a=mk1z; b=mk2z data: mk3z\"api_key\": \"mk4z b\"  ",
@@ -1006,7 +1006,7 @@
   {
     "in": "; Authorization:\nmk0z mk1z; Ztoken=\nDigest a=\"mk2z\", b=mk3z,password=data:image/png;base64,AAAAmk4z{",
     "hidden": ["mk0z", "mk1z"],
-    "out": "; Authorization:\n[REDACTED]\n[REDACTED] a=\"mk2z\", b=mk3z,password=[REDACTED];base64,AAAAmk4z{"
+    "out": "; Authorization:\n[REDACTED]\n[REDACTED] a=\"mk2z\", b=mk3z,password=[REDACTED]"
   },
   {
     "in": "password= {a: [mk0z, {b: mk1z}]} mk2z X-CSRF-Token=  note: {a: [mk3z, {b: mk4z}]}\tmk5z\"authorization\"=Digest a=\"mk6z\", b=mk7z\t",
@@ -1057,5 +1057,180 @@
     "in": "pin: \r\nbasic\nmk0zaaaaaaaa 'secret'= \"mk1z\r\nmk2zProxy-Authorization: \r\n&mk3zWCookie:\nBearer mk4zaaaaaaaa\n",
     "hidden": ["mk0z", "mk1z", "mk3z", "mk4z"],
     "out": "pin: \r\n[REDACTED] [REDACTED] 'secret'= \"[REDACTED]\"\r\nmk2zProxy-Authorization: \r\n[REDACTED]\n[REDACTED] [REDACTED]\n"
+  },
+  {
+    "in": " \"token\"= mk0z note: \"[REDACTED]\" token:\n\"mk1z mk2z\"'Proxy-Authorization: basic\u00a0\nmk3zaaaaaaaa'",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z"],
+    "out": " \"token\"= [REDACTED] note: \"[REDACTED]\" token:\n\"[REDACTED]\"'Proxy-Authorization: [REDACTED]"
+  },
+  {
+    "in": "Set-Cookie=a=\" Z\\\"Cookie\\\" : data:image\\/png;base64,\\/mk0zdata:a/b;cookie=mk1z@mk2zx.cobase64,mk3zsignature=\n\\r\\n \\\"mk4z mk5z\\n",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "mk4z"],
+    "out": "Set-Cookie=[REDACTED]\" Z\\\"Cookie\\\" : [REDACTED];cookie=[REDACTED],[REDACTED]\n[REDACTED] [REDACTED] mk5z\\n"
+  },
+  {
+    "in": "Cookie:\n{a: mk0zdata:a/b;Set-Cookie=\ndata:image/png;base64,AAAAmk1z\nBBBBBBBBBBBBBBBBBBmk2z==}mk3z",
+    "hidden": ["mk0z", "mk1z", "mk2z"],
+    "out": "Cookie:\n[REDACTED]mk3z"
+  },
+  {
+    "in": "\"authorization\":\ndata:image/png;base64,AAAAmk0z\\\"'secret':\n,\"token\"=\\n 'mk1z mk2z'=\"",
+    "hidden": ["mk0z", "mk1z", "mk2z"],
+    "out": "\"authorization\":\n[REDACTED]\n,\"token\"=[REDACTED] [REDACTED]=\""
+  },
+  {
+    "in": "\"token\": data:image/png;base64,AAAAmk0zmk1zProxy-Authorization:a=mk2z; b=mk3z,set-cookie:",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z"],
+    "out": "\"token\": [REDACTED]"
+  },
+  {
+    "in": "\"token\": \r\ndata:image/png;base64,AAmk0zBBAuthorization=a=\"mk1z mk2z\"; sid=mk3z; Path=/=\"\"token\":Bearer mk4zaaaaaaaa'",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "mk4z"],
+    "out": "\"token\": \r\n[REDACTED]"
+  },
+  {
+    "in": "a: \r\nurl(data:image/png;base64,mk0z)data:a/b;signature=\nbasic\nmk1zaaaaaaaa\n\\\"pin\\\": data:image\\/png;base64,\\/mk2z: ",
+    "hidden": ["mk0z", "mk1z", "mk2z"],
+    "out": "a: \r\nurl(data:image/png;base64,[REDACTED])data:a/b;signature=\n[REDACTED] [REDACTED]\n\\\"pin\\\": [REDACTED] "
+  },
+  {
+    "in": "cookie: \r\ndata:image/png;base64,AAAAmk0z{set-cookie:{a: [mk1z, {b: mk2z}]}, ",
+    "hidden": ["mk0z", "mk1z", "mk2z"],
+    "out": "cookie: \r\n[REDACTED], "
+  },
+  {
+    "in": "\\\"Cookie\\\"=,Set-Cookie:\na=\"mk0z\"; b=mk1z,Proxy-Authorization= mk2z.b@a.co=\"Proxy-Authorization : data%3Aimage%2Fpng%3Bbase64%2Cmk3z@mk4zx.co",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "mk4z"],
+    "out": "\\\"Cookie\\\"=,Set-Cookie:\n[REDACTED],Proxy-Authorization= [REDACTED]"
+  },
+  {
+    "in": "cookie: data:image/png;base64,AAmk0zBB[Set-Cookie : [\"mk1z\", \"mk2z\"]=\"X-Signature=\n' mk3z\\\"Proxy-Authorization:\n'mk4z@mk5zx.co",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "mk4z", "mk5z"],
+    "out": "cookie: [REDACTED] : [REDACTED]=\"X-Signature=\n'[REDACTED]'"
+  },
+  {
+    "in": "Set-Cookie=mk0z@mk1zx.co=\"WCookie=\n'mk2zdata:a/b;X-CSRF-Token=\n; ",
+    "hidden": ["mk0z", "mk1z", "mk2z"],
+    "out": "Set-Cookie=[REDACTED]\n'[REDACTED]';X-CSRF-Token=\n; "
+  },
+  {
+    "in": "Zpin: \r\nmk0z.b@a.co\tcookie:; \"authorization\"= \"mk1z mk2z\"{X-Signature=\ndata:image/svg+xml,<svg mk3z mk4z[",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "mk4z"],
+    "out": "Zpin: \r\n[REDACTED]\tcookie:[REDACTED]\"= \"[REDACTED]\"{X-Signature=\n[REDACTED]"
+  },
+  {
+    "in": "cookie=\n{a: mk0z\nSet-Cookie: \r\n\"mk1z mk2z\", cookie=basic\nmk3zaaaaaaaa\n",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z"],
+    "out": "cookie=\n[REDACTED]"
+  },
+  {
+    "in": "Set-Cookie:a='mk0z'; b=mk1z&Cookie=\ndata:image/png;base64,AAAAmk2z]cookie : [mk3z] ",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z"],
+    "out": "Set-Cookie:[REDACTED]&Cookie=\n[REDACTED]]cookie : [REDACTED] "
+  },
+  {
+    "in": "set-cookie:\ndata:image/png;base64,AAAAmk0z\nBBBBBBBBBBBBBBBBBBmk1z==; note=\n; \\npin:\ndata:a/b,mk2z; ",
+    "hidden": ["mk0z", "mk1z", "mk2z"],
+    "out": "set-cookie:\n[REDACTED]; note=\n; \\npin:\ndata:a/b,[REDACTED] "
+  },
+  {
+    "in": "'secret'= Xtoken: \nCookie: \r\na=\"mk0z; b=mk1z\nCookie:eyJmk2zaaaaa.eyJmk3z.mk4z&",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "mk4z"],
+    "out": "'secret'= [REDACTED] \n[REDACTED] \r\n[REDACTED]\nCookie:[REDACTED]&"
+  },
+  {
+    "in": "\\\"Cookie\\\": \nAuthorization:\na=\"mk0z mk1z\"; sid=mk2z; Path=/\nProxy-Authorization=basic\nmk3zaaaaaaaa{mk4z",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "mk4z"],
+    "out": "\\\"Cookie\\\": \n[REDACTED]\n[REDACTED]\nProxy-Authorization=[REDACTED]"
+  },
+  {
+    "in": "\"authorization:\n\"mk0z mk1z\"\\ncookie=\n Zmk2z\\npin=a=\"mk3z; b=mk4z\\nmk5z\\\"pin\\\": url(data:image/png;base64,mk6z)&",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "mk4z", "mk5z", "mk6z"],
+    "out": "\"authorization:\n\"[REDACTED]\"\\ncookie=\n [REDACTED]\\\"pin\\\": [REDACTED]&"
+  },
+  {
+    "in": "Proxy-Authorization : eyJmk0zaaaaa.eyJmk1z.mk2z]Set-Cookie=\na=\"mk3z; b=mk4z{Authorization:\n'mk5z,\\\"Cookie\\\":]",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "mk4z", "mk5z"],
+    "out": "Proxy-Authorization : [REDACTED]]Set-Cookie=\n[REDACTED]\n'[REDACTED]',\\\"Cookie\\\":]"
+  },
+  {
+    "in": "Set-Cookie: \\n 'mk0z mk1z' Z\"token\"= eyJmk2zaaaaa.eyJmk3z.mk4zbase64,Set-Cookie: \r\n{",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "mk4z"],
+    "out": "Set-Cookie: [REDACTED] [REDACTED] Z\"token\"= [REDACTED],Set-Cookie: \r\n[REDACTED]"
+  },
+  {
+    "in": ";Bearer '?&tokenmk0z=namenamemk2zdata:image/png;base64,signaturedata:image/png;base64,me@x.iomk3zmk4z]password;",
+    "hidden": ["mk2z", "mk3z", "@x.io"],
+    "out": ";Bearer '?&tokenmk0z=[REDACTED];base64,[REDACTED]3zmk4z]password;"
+  },
+  {
+    "in": ": cookiedata:image/png;base64,data:image/png;base64,tokenme@x.iomk0z&mk1zmk2zsignaturenamemk3z, page",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "@x.io"],
+    "out": ": cookie[REDACTED];base64,[REDACTED] page"
+  },
+  {
+    "in": "mk0zpassword\\\"authorizationme@x.iodata:text/plain,password=\\nmk1z?mk2zdata:image/png;base64,siddata:image/png;base64, mk3zmk4zmk5zmk6z\u00a0; ",
+    "hidden": ["mk1z", "mk2z", "mk3z", "mk4z", "mk5z", "mk6z", "@x.io"],
+    "out": "mk0zpassword\\\"[REDACTED]:text/plain,password=[REDACTED];base64,siddata:image/png;base64,[REDACTED]\u00a0; "
+  },
+  {
+    "in": "sideyJhbGciOi.eyJzdWIi.c2ln%3Amk0zmk1zdata%3Aimage%2Fpng%3Bbase64%2Cme@x.iodatamk2zmk3ztoken:\\n\\\"}/page",
+    "hidden": ["mk0z", "mk1z", "mk2z", "@x.io"],
+    "out": "2zmk3ztoken:[REDACTED]}/page"
+  },
+  {
+    "in": "\tmk0zmk1zdata%3Aimage%2Fpng%3Bbase64%2C@x.iomk2z;signature: data:image/png;base64,Set-Cookie",
+    "hidden": ["mk0z", "mk1z", "mk2z", "@x.io"],
+    "out": "\t[REDACTED]2z;signature: [REDACTED]"
+  },
+  {
+    "in": "{Cookiemk0zdata%3Aimage%2Fpng%3Bbase64%2Cmk1zme@x.iotoken:\\n\\\": <",
+    "hidden": ["mk0z", "mk1z", "@x.io"],
+    "out": "{[REDACTED]:[REDACTED] <"
+  },
+  {
+    "in": "mk0z=\\\"signature: data:image/png;base64,mk1za]mk2zBearer mk3zdata:;base64,me@x.iomk4z mk5zmk6z",
+    "hidden": ["mk1z", "mk4z", "@x.io"],
+    "out": "mk0z=\\\"signature: [REDACTED]]mk2zBearer mk3zdata:;base64,[REDACTED]4z mk5zmk6z"
+  },
+  {
+    "in": "data:;base64,mk0zmk1z@x.io, token:\\n\\\"\\nmk2zbasicmk3zBearer eyJ",
+    "hidden": ["mk0z", "mk1z", "mk2z", "mk3z", "@x.io"],
+    "out": "data:;base64,[REDACTED], token:[REDACTED] eyJ"
+  },
+  {
+    "in": "mk0zdata:;base64,me@x.io\\\\data:image\\/png;base64,mk1zmk2zsignature: data:image/png;base64,mk3z",
+    "hidden": ["mk1z", "mk2z", "mk3z", "@x.io"],
+    "out": "mk0zdata:;base64,[REDACTED]\\\\data:image\\/png;base64,[REDACTED]: [REDACTED]"
+  },
+  {
+    "in": "\".=mk0zdata%3Aimage%2Fpng%3Bbase64%2Cme@x.iosignature\\\"@x.iomk1z{signature: data:image/png;base64,@x.io\\neyJhbGciOi.eyJzdWIi.mk2z",
+    "hidden": ["mk0z", "mk2z"],
+    "out": "\".=[REDACTED]\\\"@x.iomk1z{signature: [REDACTED]"
+  },
+  {
+    "in": "data:a/b;mk0znamemk1zmk2zmk3zdata:;base64,a@x.iodata%3Aimage%2Fpng%3Bbase64%2CCookiemk4z%2C, token:\\n\\\"eyJhbGciOi.eyJzdWIi.c2ln",
+    "hidden": ["@x.io"],
+    "out": "data:a/b;mk0znamemk1zmk2zmk3zdata:;base64,[REDACTED]%3Aimage%2Fpng%3Bbase64%2CCookiemk4z%2C, token:[REDACTED]]"
+  },
+  {
+    "in": ", signature: data:image/png;base64,mk0zmk1zmk2zdata:;base64,ZqSet-Cookie@x.io token:\\n\\\"data:image/png;base64,",
+    "hidden": ["mk0z", "mk1z", "mk2z", "@x.io"],
+    "out": ", signature: [REDACTED];base64,[REDACTED] token:[REDACTED];base64,"
+  },
+  {
+    "in": "mk0zhttps://x.io/p?\\data:;base64,/datamk1zmk2z@x.iomk3zpin,Cookie: a=\"x\"; ",
+    "hidden": ["mk1z", "mk2z", "mk3z", "@x.io"],
+    "out": "mk0zhttps://x.io/p?\\data:;base64,[REDACTED]3zpin,Cookie: [REDACTED]"
+  },
+  {
+    "in": "&'mk0zdata%3Aimage%2Fpng%3Bbase64%2CCookie@x.iomk1zauthorizationdatatokenmk2z\\\"Cookie: a=\"x\"; mk3z'",
+    "hidden": ["mk0z", "mk1z", "mk3z", "@x.io"],
+    "out": "&'[REDACTED]1zauthorizationdatatokenmk2z\\\"Cookie: [REDACTED]'"
+  },
+  {
+    "in": "mk0zmk1zdata%3Aimage%2Fpng%3Bbase64%2C%3A@x.iosignature: data:image/png;base64,mk2z.; datamk3zmk4z",
+    "hidden": ["mk0z", "mk1z", "mk2z", "@x.io"],
+    "out": ": [REDACTED]; datamk3zmk4z"
   }
 ]

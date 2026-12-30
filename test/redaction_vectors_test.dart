@@ -76,8 +76,8 @@ void main() {
     }
   });
 
-  // 160 made-up texts, some of them broken, with a mark (`mk0z`) in each value.
-  // `hidden` are the marks that 0.8.0 or 0.8.1 kept out of the report: that
+  // Over 200 made-up texts, some of them broken, with a mark (`mk0z`) in each
+  // value. `hidden` are the marks that some version kept out of the report: that
   // list only grows. `out` is what both SDKs answer now, and may change with
   // the rules.
   test('fuzz: nothing an earlier version hid is shown again', () {

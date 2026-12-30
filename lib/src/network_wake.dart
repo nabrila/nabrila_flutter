@@ -19,7 +19,7 @@ class NetworkWake {
   /// not come back together again.
   static const Duration floor = Duration(minutes: 5);
 
-  /// What a key may send per minute (`UPLOAD_LIMITER` in `wrangler.toml`);
+  /// What a key may send per minute (`UPLOAD_LIMITER` in `cloudflare.config.ts`);
   /// the rest is refused.
   static const int _burstLimit = 10;
   static const Duration _burstWindow = Duration(minutes: 1);

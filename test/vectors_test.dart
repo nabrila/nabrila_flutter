@@ -38,7 +38,7 @@ void main() {
       }
 
       if (expected['ok'] == true) {
-        test('$name: opens to the same manifest and PNG', () async {
+        test('$name: opens to the same manifest and screenshot', () async {
           final opened = await openEnvelope(envelope, key);
           expect(opened.manifest, expected['manifest']);
           final image = expected['imageB64'] as String?;

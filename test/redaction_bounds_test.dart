@@ -138,6 +138,20 @@ void main() {
     );
   });
 
+  test('a value in quotes after a line break is hidden in a body read as '
+      'text', () {
+    final body = jsonEncode({
+      'log': 'pin:\n"one two" ok\ntoken:\n[1, 2] ok\nCookie: a="x"; sid=abc',
+      'fill': 'z' * 200000,
+    });
+    expect(
+      sanitizeBody(body),
+      startsWith(
+        r'{"log":"pin:[REDACTED] ok\ntoken:[REDACTED] ok\nCookie: [REDACTED]",',
+      ),
+    );
+  });
+
   // What the patterns for `data:` URLs, `Authorization: [a]` and empty names
   // could stumble on.
   for (final unit in [
@@ -161,6 +175,15 @@ void main() {
     r'\neyJaaaaa',
     r'\neyJaaaaa.',
     'Bearer\u00a0',
+    'signature: data:a/b,c ',
+    'signature: data:a/b;',
+    'data:a/b;cookie=a="b",',
+    'cookie:a="b";',
+    'cookie: a="',
+    r'cookie:a=\"b;',
+    r'token:\n\"a ',
+    r'token:\n[ ',
+    r'cookie:\na="b";',
   ]) {
     test('200,000 characters of ${jsonEncode(unit)}', () {
       final text = unit * (maxParsedBody ~/ unit.length);
